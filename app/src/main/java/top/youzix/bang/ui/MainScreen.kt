@@ -112,29 +112,31 @@ fun MainScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding())
                 .then(scope.contentBackdropModifier),
         ) {
+            val topInset = padding.calculateTopPadding()
             if (state.busy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = topInset))
             }
             state.error?.let { message ->
                 ErrorBanner(message = message, onRetry = { viewModel.loadSheet(force = true) })
             }
             Box(modifier = Modifier.weight(1f)) {
                 when (tab) {
-                    0 -> OverviewTab(state, viewModel, scrollBehavior)
+                    0 -> OverviewTab(state, viewModel, scrollBehavior, topInset)
                     1 -> ScoresTab(
                         state = state,
                         viewModel = viewModel,
                         scrollBehavior = scrollBehavior,
                         onAnswerSheet = onOpenAnswerSheet,
+                        topInset = topInset,
                     )
                     else -> SettingsTab(
                         state = state,
                         viewModel = viewModel,
                         scrollBehavior = scrollBehavior,
                         onOpenAbout = onOpenAbout,
+                        topInset = topInset,
                     )
                 }
             }

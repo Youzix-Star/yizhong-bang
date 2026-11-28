@@ -63,6 +63,7 @@ fun ScoresTab(
     viewModel: MainViewModel,
     scrollBehavior: ScrollBehavior,
     onAnswerSheet: (Student, Int) -> Unit,
+    topInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val sheet = state.sheet
     val students = remember(sheet, state.query) {
@@ -77,7 +78,7 @@ fun ScoresTab(
             .fillMaxSize()
             .overScrollVertical()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp + topInset, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {

@@ -49,7 +49,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 @Composable
-fun OverviewTab(state: UiState, viewModel: MainViewModel, scrollBehavior: ScrollBehavior) {
+fun OverviewTab(state: UiState, viewModel: MainViewModel, scrollBehavior: ScrollBehavior, topInset: androidx.compose.ui.unit.Dp = 0.dp) {
     val sheet = state.sheet
     val listState = rememberLazyListState()
 
@@ -59,7 +59,7 @@ fun OverviewTab(state: UiState, viewModel: MainViewModel, scrollBehavior: Scroll
             .fillMaxSize()
             .overScrollVertical()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp + topInset, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (sheet == null) {

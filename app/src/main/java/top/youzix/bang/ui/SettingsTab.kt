@@ -50,6 +50,7 @@ fun SettingsTab(
     viewModel: MainViewModel,
     scrollBehavior: ScrollBehavior,
     onOpenAbout: () -> Unit,
+    topInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val colors = MiuixTheme.colorScheme
@@ -60,7 +61,7 @@ fun SettingsTab(
             .fillMaxSize()
             .overScrollVertical()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentPadding = PaddingValues(bottom = 104.dp),
+        contentPadding = PaddingValues(top = topInset, bottom = 104.dp),
     ) {
         item { Spacer(Modifier.height(4.dp)) }
         if (state.cloud) {
