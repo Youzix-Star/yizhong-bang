@@ -19,6 +19,7 @@ import top.youzix.bang.data.Grade
 import top.youzix.bang.data.GradeRepository
 import top.youzix.bang.data.Meta
 import top.youzix.bang.data.ProfileResponse
+import top.youzix.bang.data.SchoolClient
 import top.youzix.bang.data.SettingsStore
 import top.youzix.bang.data.Sheet
 import top.youzix.bang.data.Student
