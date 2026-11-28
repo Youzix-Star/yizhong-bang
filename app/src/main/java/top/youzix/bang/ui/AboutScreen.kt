@@ -49,7 +49,7 @@ import top.youzix.bang.ui.egg.EggController
 import top.youzix.bang.ui.egg.EggOverlay
 import top.youzix.bang.ui.egg.NoteBlockMark
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -122,7 +122,7 @@ fun AboutScreen(
                 ) {
                     item { SmallTitle("关于") }
                     item {
-                        Card(
+                        GlassCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
@@ -186,7 +186,7 @@ fun AboutScreen(
                     }
                 item { SmallTitle("主要贡献者") }
                 item {
-                    Card(
+                    GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
