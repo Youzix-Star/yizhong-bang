@@ -463,7 +463,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
-                val meta = repo.meta(force = true)
+                val meta = mergeMeta(repo.meta(force = true), schoolMeta)
+                    ?: repo.meta()
                 val grade = meta.grades.firstOrNull { it.value == current.grade }
                     ?: meta.grades.firstOrNull { it.exams.isNotEmpty() && it.classes.isNotEmpty() }
                     ?: meta.grades.firstOrNull()
