@@ -100,7 +100,7 @@ class AnswerSheetRepository(
         val exam = examLabel.trim()
         val hit = when {
             grade.contains("高一") && exam.contains("期中") -> BUILTIN_GRADE1_MIDTERM
-            grade.contains("高三") && (exam.contains("十一月") || exam.contains("11月") || exam.contains("月考")) ->
+            grade.contains("高三") && (exam.contains("十一月") || exam.contains("11月")) ->
                 BUILTIN_GRADE3_NOVEMBER
             else -> null
         }
