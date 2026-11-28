@@ -245,10 +245,15 @@ fun AboutScreen(
                 GlassTopAppBar(
                     title = "关于",
                     backdrop = aboutBackdrop,
+                    expandable = false,
                     titleAlpha = { barAlpha },
                     backgroundAlpha = { barAlpha },
                     navigationIcon = {
-                        GlassIconButton(onClick = onClose, backdrop = aboutBackdrop) {
+                        GlassIconButton(
+                            onClick = onClose,
+                            backdrop = aboutBackdrop,
+                            surfaceAlpha = barAlpha,
+                        ) {
                             Icon(
                                 imageVector = MiuixIcons.ChevronBackward,
                                 contentDescription = "返回",
