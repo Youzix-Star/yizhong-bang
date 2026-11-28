@@ -34,6 +34,12 @@ class SettingsStore(context: Context) {
         prefs.edit().putString("answer_template_$key", "$base|$paper").apply()
     }
 
+    var schoolLink: String
+        get() = prefs.getString("school_link", "").orEmpty()
+        set(value) {
+            prefs.edit().putString("school_link", value).apply()
+        }
+
     fun exportPrefs(): Map<String, String> = _state.value.let {
         mapOf(
             "theme" to it.theme.name,

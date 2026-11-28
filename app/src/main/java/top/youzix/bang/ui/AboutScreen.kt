@@ -245,7 +245,7 @@ fun AboutScreen(
                 GlassTopAppBar(
                     title = "关于",
                     backdrop = aboutBackdrop,
-                    alpha = barAlpha,
+                    titleAlpha = { barAlpha },
                     backgroundAlpha = { barAlpha },
                     navigationIcon = {
                         GlassIconButton(onClick = onClose, backdrop = aboutBackdrop) {

@@ -222,6 +222,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         selectFirst(merged)
+        val savedLink = settingsStore.schoolLink
+        if (schoolRepo == null && savedLink.isNotBlank()) {
+            bindSchoolLink(savedLink)
+        }
     }
 
     private suspend fun applyRemoteSettings(token: String, profile: ProfileResponse) {
@@ -312,6 +316,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 sheets.bind(entry)
                 schoolRepo = school
                 schoolMeta = meta
+                settingsStore.schoolLink = clean
                 answerRepo = sheets
                 val merged = mergeMeta(cloudMeta, meta) ?: meta
                 _state.update {
@@ -537,6 +542,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         schoolRepo = null
         schoolMeta = null
         cloudMeta = null
+        settingsStore.schoolLink = ""
         _state.value = UiState(phase = Phase.Gate, cloud = savedQq.isNotBlank())
         viewModelScope.launch {
             if (token != null) runCatching { cloud.logout(token) }
