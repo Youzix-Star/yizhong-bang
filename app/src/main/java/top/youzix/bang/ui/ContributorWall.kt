@@ -157,13 +157,13 @@ fun ContributorWall(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val decay = rememberSplineBasedDecay<Float>()
     val density = LocalDensity.current
-    val avatarSize = 44.dp
+    val avatarSize = 48.dp
     val geometry = remember(contributors.size, density) {
         with(density) { contributorWallGeometry(contributors.size, avatarSize.toPx(), 6.dp.toPx()) }
     }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val canvasHeight = maxWidth.coerceAtMost(260.dp)
+        val canvasHeight = maxWidth.coerceAtMost(210.dp)
         val viewport = with(density) { Size(maxWidth.toPx(), canvasHeight.toPx()) }
         val inset = with(density) { 8.dp.toPx() }
         val available = Size(viewport.width - inset * 2, viewport.height - inset * 2)

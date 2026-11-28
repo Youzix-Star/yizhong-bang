@@ -67,7 +67,7 @@ fun SettingsTab(
         if (state.cloud) {
             item { SettingsSectionTitle("账号与分析链接") }
             item {
-                var link by remember { mutableStateOf("") }
+                var link by remember { mutableStateOf(viewModel.savedSchoolLink) }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()

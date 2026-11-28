@@ -105,6 +105,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val savedQq: String
         get() = accountStore.savedQq
 
+    val savedSchoolLink: String
+        get() = settingsStore.schoolLink
+
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
