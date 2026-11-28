@@ -191,6 +191,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         gateError = friendly(e),
                     )
                 }
+                val saved = settingsStore.schoolLink
+                if (saved.isNotBlank()) submitLink(saved)
             }
         }
     }
@@ -315,6 +317,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(schoolError = "先把成绩分析链接粘进来") }
             return
         }
+        settingsStore.schoolLink = clean
         _state.update { it.copy(busy = true, schoolError = null, gateError = null) }
         viewModelScope.launch {
             try {
