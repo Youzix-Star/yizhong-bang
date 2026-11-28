@@ -36,6 +36,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        CrashHandler.install(this)
+        if (CrashHandler.pendingLog(this) != null) {
+            startActivity(android.content.Intent(this, CrashActivity::class.java))
+            finish()
+            return
+        }
 
         val agreementPrefs = getSharedPreferences("yz_agreement", MODE_PRIVATE)
 
