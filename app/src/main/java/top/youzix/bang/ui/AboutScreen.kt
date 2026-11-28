@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import top.youzix.bang.BuildConfig
 import top.youzix.bang.data.UpdateChecker
 import top.youzix.bang.data.UpdateInfo
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.youzix.bang.ui.effect.BgEffectBackground
 import top.youzix.bang.ui.egg.EggController
 import top.youzix.bang.ui.egg.EggOverlay
@@ -92,6 +93,8 @@ fun AboutScreen(
         animationSpec = tween(200),
     )
 
+    val aboutBackdrop = rememberMiuixBlurBackdrop(glass.useOs4)
+
     PredictiveBackContainer(onBack = onClose) {
         Box(
             modifier = Modifier
@@ -100,7 +103,9 @@ fun AboutScreen(
         ) {
             BgEffectBackground(
                 dynamicBackground = true,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (aboutBackdrop != null) Modifier.layerBackdrop(aboutBackdrop) else Modifier),
                 effectBackground = true,
                 isOs3Effect = true,
             ) {
@@ -236,13 +241,14 @@ fun AboutScreen(
                     )
                 }
 
+            }
                 GlassTopAppBar(
                     title = "关于",
-                    backdrop = glass.pageBackdrop,
+                    backdrop = aboutBackdrop,
                     alpha = barAlpha,
                     backgroundAlpha = { barAlpha },
                     navigationIcon = {
-                        GlassIconButton(onClick = onClose, backdrop = glass.pageBackdrop) {
+                        GlassIconButton(onClick = onClose, backdrop = aboutBackdrop) {
                             Icon(
                                 imageVector = MiuixIcons.ChevronBackward,
                                 contentDescription = "返回",
@@ -251,7 +257,6 @@ fun AboutScreen(
                         }
                     },
                 )
-            }
             EggOverlay(egg)
         }
     }
