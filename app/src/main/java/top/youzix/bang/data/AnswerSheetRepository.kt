@@ -91,6 +91,25 @@ class AnswerSheetRepository(
         return true
     }
 
+    /**
+     * 内置模板：按「年级名 + 考试名」匹配，目前收录高一期中与高三 11 月月考。
+     * 两场考试只有前 18 位不同（学校+日期/考试段），卷型都是 0003。
+     */
+    fun applyBuiltin(gradeLabel: String, examLabel: String): String {
+        val grade = gradeLabel.trim()
+        val exam = examLabel.trim()
+        val hit = when {
+            grade.contains("高一") && exam.contains("期中") -> BUILTIN_GRADE1_MIDTERM
+            grade.contains("高三") && (exam.contains("十一月") || exam.contains("11月") || exam.contains("月考")) ->
+                BUILTIN_GRADE3_NOVEMBER
+            else -> null
+        }
+        if (hit == null) return "默认（高一期中）"
+        codeBase = hit.first
+        paper = hit.second
+        return hit.third
+    }
+
     fun setTemplate(base: String, paper: String) {
         if (base.length == 18 && paper.length == 4) {
             codeBase = base
@@ -134,5 +153,8 @@ class AnswerSheetRepository(
         const val DEFAULT_BASE = "436001215126010402"
         const val DEFAULT_PAPER = "0003"
         const val MAX_PAGES = 8
+
+        val BUILTIN_GRADE1_MIDTERM = Triple("436001215126010402", "0003", "高一期中")
+        val BUILTIN_GRADE3_NOVEMBER = Triple("436001215126010616", "0003", "高三 11 月月考")
     }
 }

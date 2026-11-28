@@ -128,7 +128,6 @@ fun SettingsTab(
             item { SettingsSectionTitle("教师链接与答题卡") }
             item {
                 var link by remember { mutableStateOf("") }
-                var sample by remember { mutableStateOf("") }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -159,29 +158,10 @@ fun SettingsTab(
                     }
 
                     Text(
-                        text = "答题卡模板",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 14.dp),
-                    )
-                    Text(
-                        text = "当前：" + state.answerTemplate.ifBlank { "默认（高一期中）" },
+                        text = "答题卡模板：" + state.answerTemplate.ifBlank { "内置（高一期中 / 高三 11 月月考）" },
                         fontSize = 11.5.sp,
                         color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    Text(
-                        text = "换考试取不到答卷时，粘一条该校该考试的 BrowseTestImage 链接校准。",
-                        fontSize = 11.5.sp,
-                        lineHeight = 17.sp,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(top = 3.dp, bottom = 10.dp),
-                    )
-                    MiniField(sample, { sample = it }, "粘贴 BrowseTestImage 样例链接")
-                    TextButton(
-                        text = "用样例校准",
-                        onClick = { viewModel.calibrateAnswer(sample) },
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        modifier = Modifier.padding(top = 12.dp),
                     )
                 }
             }

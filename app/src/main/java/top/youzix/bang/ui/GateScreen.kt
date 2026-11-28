@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,20 +51,20 @@ import top.yukonga.miuix.kmp.icon.extended.Clear
 import top.yukonga.miuix.kmp.icon.extended.Link
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/**
+ * 一个入口：QQ 号或成绩分析链接都能直接粘进来，由输入内容自动判断走哪条路。
+ * 不再让用户在「绑定并进入」和「通过链接进入」之间二选一。
+ */
 @Composable
 fun GateScreen(state: UiState, viewModel: MainViewModel) {
-    var scoreUrl by remember { mutableStateOf("") }
-    var qq by remember { mutableStateOf(viewModel.savedQq) }
+    var input by remember { mutableStateOf("") }
     val colors = MiuixTheme.colorScheme
-    val account = state.account
-    val validQq = qq.matches(Regex("\\d{5,12}"))
-    val pendingHere = account?.status == "pending" && account.qq == qq
-    val avatar = account?.avatar?.takeIf { account.qq == qq && it.isNotBlank() }
-        ?: CloudClient.avatarUrl(qq).takeIf { validQq }
-
-    LaunchedEffect(state.account?.qq) {
-        if (qq.isBlank()) qq = state.account?.qq.orEmpty()
-    }
+    val text = input.trim()
+    val looksQq = text.matches(Regex("\\d{5,12}"))
+    val looksLink = text.startsWith("http://") || text.startsWith("https://")
+    val pendingHere = state.account?.status == "pending" && state.account?.qq == text
+    val avatar = state.account?.avatar?.takeIf { state.account?.qq == text && it.isNotBlank() }
+        ?: CloudClient.avatarUrl(text).takeIf { looksQq }
 
     Box(
         modifier = Modifier
@@ -80,16 +80,11 @@ fun GateScreen(state: UiState, viewModel: MainViewModel) {
                 .widthIn(max = 480.dp)
                 .padding(top = 24.dp),
         ) {
-            Card(insideMargin = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+            Card(insideMargin = PaddingValues(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppIconMark(54.dp)
                     Column(modifier = Modifier.padding(start = 14.dp)) {
-                        Text(
-                            text = "一中帮",
-                            fontSize = 27.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.onSurface,
-                        )
+                        Text("一中帮", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, color = colors.onSurface)
                         Text(
                             text = "邦邦咔邦",
                             fontSize = 12.sp,
@@ -99,45 +94,89 @@ fun GateScreen(state: UiState, viewModel: MainViewModel) {
                     }
                 }
 
+                Text(
+                    text = "用 QQ 号绑定，或者直接粘贴成绩分析链接。",
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 18.dp),
+                )
+
+                Spacer(Modifier.height(14.dp))
                 Row(
-                    modifier = Modifier.padding(top = 20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(colors.surfaceContainerHigh)
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    QqAvatar(avatar, 44.dp, "QQ 头像")
-                    Column(modifier = Modifier.padding(start = 12.dp)) {
-                        Text("QQ 号绑定登录", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = when {
-                                pendingHere -> "本机已登记，等待管理员审核"
-                                state.account != null && state.account?.qq == qq -> "设备凭证已保存，可刷新账号状态"
-                                else -> "同一 QQ 可绑定多台设备并同步设置"
-                            },
-                            fontSize = 12.sp,
-                            color = colors.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(top = 2.dp),
+                    if (looksQq) {
+                        QqAvatar(avatar, 34.dp, "QQ 头像")
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surface),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.Link,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp),
+                                tint = colors.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 12.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (input.isEmpty()) {
+                            Text("QQ 号 / 成绩分析链接", fontSize = 13.sp, color = colors.onSurfaceVariantSummary)
+                        }
+                        BasicTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            singleLine = true,
+                            textStyle = TextStyle(fontSize = 14.5.sp, color = colors.onSurface),
+                            cursorBrush = SolidColor(colors.primary),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (looksLink) KeyboardType.Uri else KeyboardType.Text,
+                                imeAction = ImeAction.Go,
+                            ),
+                            keyboardActions = KeyboardActions(onGo = { submit(input, pendingHere, state.busy, viewModel) }),
+                            modifier = Modifier.fillMaxWidth(),
                         )
+                    }
+                    if (input.isNotEmpty()) {
+                        IconButton(onClick = { input = "" }, modifier = Modifier.size(30.dp)) {
+                            Icon(
+                                imageVector = MiuixIcons.Clear,
+                                contentDescription = "清空",
+                                modifier = Modifier.size(17.dp),
+                                tint = colors.onSurfaceVariantSummary,
+                            )
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
-                QqField(
-                    value = qq,
-                    onValueChange = { qq = it.filter(Char::isDigit).take(12) },
-                    onSubmit = {
-                        if (!state.busy && validQq) {
-                            if (pendingHere) viewModel.restoreCloudSession(manual = true)
-                            else viewModel.loginCloud(qq)
-                        }
-                    },
+                Text(
+                    text = hintFor(text, looksQq, looksLink, pendingHere),
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
-                Spacer(Modifier.height(12.dp))
+
+                Spacer(Modifier.height(14.dp))
                 Button(
-                    onClick = {
-                        if (pendingHere) viewModel.restoreCloudSession(manual = true)
-                        else viewModel.loginCloud(qq)
-                    },
+                    onClick = { submit(input, pendingHere, state.busy, viewModel) },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !state.busy && validQq,
+                    enabled = !state.busy && (looksQq || looksLink || pendingHere),
                 ) {
                     if (state.busy) {
                         InfiniteProgressIndicator(
@@ -149,13 +188,19 @@ fun GateScreen(state: UiState, viewModel: MainViewModel) {
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(
-                        text = if (state.busy) "连接中…" else if (pendingHere) "刷新审核状态" else "绑定并进入",
+                        text = when {
+                            state.busy -> "连接中…"
+                            pendingHere -> "刷新审核状态"
+                            looksLink -> "打开链接"
+                            else -> "绑定并进入"
+                        },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
+
                 Text(
-                    text = "仅绑定 QQ 号，不使用 QQ 官方授权，也不会获取 QQ 密码。",
+                    text = "QQ 登录会登记这台设备并同步外观设置；粘贴链接只读进入，不保存账号，需要答题卡时可以在设置里再补一条链接。",
                     fontSize = 11.5.sp,
                     lineHeight = 17.sp,
                     color = colors.onSurfaceVariantSummary,
@@ -174,45 +219,12 @@ fun GateScreen(state: UiState, viewModel: MainViewModel) {
                 )
             }
 
-            Card(
-                modifier = Modifier.padding(top = 12.dp),
-                insideMargin = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            ) {
-                Text("教师链接入口", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = "粘贴成绩分析链接，进入后自动带出答题卡。",
-                    fontSize = 12.5.sp,
-                    lineHeight = 19.sp,
-                    color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(top = 5.dp, bottom = 14.dp),
-                )
-                LinkField(
-                    value = scoreUrl,
-                    onValueChange = { scoreUrl = it },
-                    onSubmit = { if (!state.busy) viewModel.submitLink(scoreUrl) },
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = { viewModel.submitLink(scoreUrl) },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !state.busy && scoreUrl.isNotBlank(),
-                ) {
-                    Text("通过链接进入", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Text(
-                    text = "只读使用，别把带 token 的链接发给别人。",
-                    fontSize = 11.5.sp,
-                    lineHeight = 17.sp,
-                    color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            }
-
             TextButton(
                 text = "先看看示例",
                 onClick = { if (!state.busy) viewModel.loadDemo() },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             )
+
             Row(
                 modifier = Modifier.padding(top = 8.dp, start = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -229,97 +241,19 @@ fun GateScreen(state: UiState, viewModel: MainViewModel) {
     }
 }
 
-@Composable
-private fun QqField(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.surfaceContainerHigh)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("QQ", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.primary)
-        Box(
-            modifier = Modifier.weight(1f).padding(start = 14.dp, top = 14.dp, bottom = 14.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (value.isEmpty()) {
-                Text("输入 QQ 号", fontSize = 13.sp, color = colors.onSurfaceVariantSummary)
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = TextStyle(fontSize = 15.sp, color = colors.onSurface),
-                cursorBrush = SolidColor(colors.primary),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (value.isNotEmpty()) {
-            IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = MiuixIcons.Clear,
-                    contentDescription = "清空",
-                    modifier = Modifier.size(18.dp),
-                    tint = colors.onSurfaceVariantSummary,
-                )
-            }
-        }
+private fun submit(input: String, pending: Boolean, busy: Boolean, viewModel: MainViewModel) {
+    if (busy) return
+    if (pending) {
+        viewModel.restoreCloudSession(manual = true)
+        return
     }
+    viewModel.enter(input)
 }
 
-@Composable
-private fun LinkField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.surfaceContainerHigh)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = MiuixIcons.Link,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = colors.onSurfaceVariantSummary,
-        )
-        Box(
-            modifier = Modifier.weight(1f).padding(start = 10.dp, top = 14.dp, bottom = 14.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (value.isEmpty()) {
-                Text("粘贴成绩分析链接", fontSize = 13.sp, color = colors.onSurfaceVariantSummary)
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = TextStyle(fontSize = 13.5.sp, color = colors.onSurface),
-                cursorBrush = SolidColor(colors.primary),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (value.isNotEmpty()) {
-            IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = MiuixIcons.Clear,
-                    contentDescription = "清空",
-                    modifier = Modifier.size(18.dp),
-                    tint = colors.onSurfaceVariantSummary,
-                )
-            }
-        }
-    }
+private fun hintFor(text: String, looksQq: Boolean, looksLink: Boolean, pending: Boolean): String = when {
+    text.isEmpty() -> "支持 5—12 位 QQ 号，或一条以 http 开头的成绩分析链接。"
+    pending -> "本机已登记这个 QQ，等待管理员审核；点按钮可刷新状态。"
+    looksQq -> "将在服务器绑定这台设备，之后可同步主题等外观设置。"
+    looksLink -> "只读进入，不保存账号；需要答题卡时可在设置里再补一条链接。"
+    else -> "这看起来既不是 QQ 号，也不是链接；QQ 号是 5—12 位数字，链接以 http 开头。"
 }

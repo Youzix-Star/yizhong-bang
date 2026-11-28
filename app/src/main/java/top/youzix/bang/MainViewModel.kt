@@ -114,6 +114,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var answerJob: Job? = null
 
     // ── 入口 ─────────────────────────────────────────────
+    /** 门禁统一入口：数字当 QQ，链接当成绩链接。 */
+    fun enter(input: String) {
+        val text = input.trim()
+        when {
+            text.isEmpty() -> _state.update { it.copy(gateError = "输入 QQ 号或成绩分析链接") }
+            text.matches(Regex("\\d{5,12}")) -> loginCloud(text)
+            text.startsWith("http://") || text.startsWith("https://") -> submitLink(text)
+            else -> _state.update { it.copy(gateError = "QQ 号是 5—12 位数字；链接以 http 开头") }
+        }
+    }
+
     fun loginCloud(qq: String) {
         if (_state.value.busy) return
         val clean = qq.trim()
@@ -317,33 +328,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 用一条 BrowseTestImage 样例链接补齐当前考试的答题卡模板。 */
-    fun calibrateAnswer(sampleUrl: String) {
-        val snapshot = _state.value
-        if (sampleUrl.isBlank()) {
-            _state.update { it.copy(answerError = "先粘贴一条 BrowseTestImage 样例链接") }
-            return
-        }
-        if (!answerRepo.setTemplateFromSample(sampleUrl)) {
-            _state.update { it.copy(answerError = "链接里没有 testImageCode，换一条完整的答卷链接") }
-            return
-        }
-        settingsStore.setAnswerTemplate(
-            "${snapshot.grade}|${snapshot.exam}",
-            answerRepo.templateBase,
-            answerRepo.templatePaper,
-        )
-        _state.update {
-            it.copy(answerTemplate = "${answerRepo.templateBase} · ${answerRepo.templatePaper}", answerError = null)
-        }
-    }
-
-    private fun applyTemplateFor(grade: String, exam: String) {
-        val saved = settingsStore.answerTemplate("$grade|$exam")
-        if (saved != null) answerRepo.setTemplate(saved.first, saved.second) else answerRepo.resetTemplate()
-        _state.update {
-            it.copy(answerTemplate = "${answerRepo.templateBase} · ${answerRepo.templatePaper}")
-        }
+    private fun applyTemplateFor(gradeValue: String, examValue: String) {
+        val grade = _state.value.meta?.grades?.firstOrNull { it.value == gradeValue }
+        val exam = grade?.exams?.firstOrNull { it.value == examValue }
+        val label = answerRepo.applyBuiltin(grade?.label.orEmpty(), exam?.label.orEmpty())
+        _state.update { it.copy(answerTemplate = label) }
     }
 
     fun loadDemo() {
