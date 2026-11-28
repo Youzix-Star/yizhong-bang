@@ -176,16 +176,19 @@ fun AboutScreen(
                             )
                         }
                     }
+                item { SmallTitle("主要贡献者") }
                 item {
-                    Text(
-                        text = "关注塔菲谢谢喵",
-                        fontSize = 11.sp,
-                        color = colors.onSurfaceVariantSummary,
-                        textAlign = TextAlign.Center,
+                    Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp),
-                    )
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 12.dp),
+                        cornerRadius = 18.dp,
+                    ) {
+                        ContributorWall(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                        )
+                    }
                 }
                 item { Spacer(Modifier.height(240.dp)) }
                 }
