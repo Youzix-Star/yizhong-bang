@@ -234,11 +234,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 schoolBound = schoolRepo != null,
             )
         }
-        selectFirst(merged)
+        // 先恢复保存的链接，再选考试：selectFirst 会把 busy 置 true，
+        // 放到后面会被 bindSchoolLink 的 busy 守卫直接挡掉。
         val savedLink = settingsStore.schoolLink
         if (schoolRepo == null && savedLink.isNotBlank()) {
             bindSchoolLink(savedLink)
         }
+        selectFirst(merged)
     }
 
     private suspend fun applyRemoteSettings(token: String, profile: ProfileResponse) {
