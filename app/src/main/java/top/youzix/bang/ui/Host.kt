@@ -1,6 +1,8 @@
 package top.youzix.bang.ui
 
 import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
@@ -33,6 +35,7 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.isRenderEffectSupported
 import top.yukonga.miuix.kmp.preference.WindowSpinnerPreference
@@ -91,25 +94,35 @@ fun YzTopAppBar(
     useOs4: Boolean,
     backdrop: LayerBackdrop?,
     scrollBehavior: ScrollBehavior? = null,
+    navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val surfaceColor = MiuixTheme.colorScheme.surface
+    val bandBrush = remember(surfaceColor) { GlassTopAppBarDefaults.bandBrush(surfaceColor) }
     val hasContentScroll by remember(scrollBehavior) {
-        derivedStateOf { (scrollBehavior?.state?.contentOffset ?: 0f) < 0f }
+        derivedStateOf {
+            val state = scrollBehavior?.state
+            state != null && (state.contentOffset < -1f || state.overscrollOffset < -1f)
+        }
     }
-    if (useOs4) {
+    if (useOs4 && backdrop != null) {
+        // 与 Mishka 的 AdaptiveTopAppBar 一致：渐进模糊 + 官方渐变带，不再手写底色/alpha。
         GlassTopAppBar(
             title = title,
             isContentScrolled = hasContentScroll,
-            largeTitle = title,
-            subtitle = subtitle,
             backdrop = backdrop,
-            progressiveBlur = false,
-            bandBrush = SolidColor(MiuixTheme.colorScheme.surface),
-            bandOverhang = 0.dp,
-            style = GlassDefaults.style(YzTheme.isDark),
+            expandable = true,
+            progressiveBlur = true,
+            subtitle = subtitle,
             scrollBehavior = scrollBehavior,
-            backgroundAlpha = { if (hasContentScroll) 1f else 0f },
-            actions = actions,
+            bandBrush = bandBrush,
+            bandOverhang = GlassTopAppBarDefaults.BandOverhang,
+            style = GlassDefaults.style(YzTheme.isDark),
+            defaultWindowInsetsPadding = true,
+            navigationIcon = navigationIcon,
+            actions = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
+            },
         )
     } else {
         TopAppBar(
@@ -118,6 +131,7 @@ fun YzTopAppBar(
             subtitle = subtitle,
             scrollBehavior = scrollBehavior,
             color = MiuixTheme.colorScheme.surface,
+            navigationIcon = navigationIcon,
             actions = actions,
         )
     }
