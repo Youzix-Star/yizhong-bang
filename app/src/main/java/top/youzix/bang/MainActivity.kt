@@ -60,6 +60,10 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
 
+            LaunchedEffect(agreed) {
+                if (agreed) viewModel.restoreCloudSession()
+            }
+
             YzTheme(
                 theme = settings.theme,
                 dynamicColor = settings.dynamicColor,

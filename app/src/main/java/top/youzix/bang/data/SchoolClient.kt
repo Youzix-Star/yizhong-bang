@@ -19,6 +19,8 @@ import okhttp3.Response
 class SchoolClient(
     private val host: String = DEFAULT_HOST,
     private val port: Int = DEFAULT_PORT,
+    baseUrl: String? = null,
+    private val authToken: String? = null,
 ) {
 
     companion object {
@@ -33,10 +35,17 @@ class SchoolClient(
         private const val USER_AGENT = "User-Agent"
     }
 
-    private val base = "http://$host:$port"
+    private val base = baseUrl?.trimEnd('/') ?: "http://$host:$port"
     private val cookieJar = MemoryCookieJar()
     private val client: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
+        .addInterceptor { chain ->
+            val original = chain.request()
+            val request = if (authToken.isNullOrBlank()) original else original.newBuilder()
+                .header("X-Yz-Token", authToken)
+                .build()
+            chain.proceed(request)
+        }
         .followRedirects(true)
         .followSslRedirects(true)
         .connectTimeout(20, TimeUnit.SECONDS)

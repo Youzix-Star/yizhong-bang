@@ -13,8 +13,12 @@ android {
         applicationId = "top.youzix.bang"
         minSdk = 26
         targetSdk = 37
-        versionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = findProperty("versionName") as String? ?: "1.0.0"
+        versionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 67
+        versionName = findProperty("versionName") as String? ?: "1.0.67"
+        val cloudBaseUrl = providers.gradleProperty("cloudBaseUrl")
+            .orElse("http://111.229.86.188:8080")
+            .get()
+        buildConfigField("String", "CLOUD_BASE_URL", "\"$cloudBaseUrl\"")
     }
 
     buildFeatures {

@@ -23,6 +23,35 @@ class SettingsStore(context: Context) {
     fun setDynamicColor(enabled: Boolean) = update { it.copy(dynamicColor = enabled) }
     fun setAmoled(enabled: Boolean) = update { it.copy(amoled = enabled) }
 
+    /** 答题卡模板按「年级|考试」分开存，格式 "base|paper"。 */
+    fun answerTemplate(key: String): Pair<String, String>? =
+        prefs.getString("answer_template_$key", null)
+            ?.split('|')
+            ?.takeIf { it.size == 2 && it[0].length == 18 && it[1].length == 4 }
+            ?.let { it[0] to it[1] }
+
+    fun setAnswerTemplate(key: String, base: String, paper: String) {
+        prefs.edit().putString("answer_template_$key", "$base|$paper").apply()
+    }
+
+    fun exportPrefs(): Map<String, String> = _state.value.let {
+        mapOf(
+            "theme" to it.theme.name,
+            "dynamic_color" to it.dynamicColor.toString(),
+            "amoled" to it.amoled.toString(),
+        )
+    }
+
+    fun applyRemote(theme: AppTheme?, dynamicColor: Boolean?, amoled: Boolean?) {
+        update {
+            it.copy(
+                theme = theme ?: it.theme,
+                dynamicColor = dynamicColor ?: it.dynamicColor,
+                amoled = amoled ?: it.amoled,
+            )
+        }
+    }
+
     private fun update(block: (AppSettings) -> AppSettings) {
         val next = block(_state.value)
         _state.value = next

@@ -22,8 +22,12 @@ class GradeRepository {
     private var metaCache: Meta? = null
     private val sheetCache = mutableMapOf<String, Sheet>()
 
-    suspend fun open(url: String): OpenedSession = withContext(Dispatchers.IO) {
-        val fresh = SchoolClient()
+    suspend fun open(
+        url: String,
+        cloudBaseUrl: String? = null,
+        authToken: String? = null,
+    ): OpenedSession = withContext(Dispatchers.IO) {
+        val fresh = SchoolClient(baseUrl = cloudBaseUrl, authToken = authToken)
         val user = fresh.openLink(url)
         val answerSheetUrl = fresh.answerSheetUrl
         mutex.withLock {

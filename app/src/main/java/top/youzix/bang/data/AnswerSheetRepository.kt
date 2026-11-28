@@ -18,7 +18,9 @@ import kotlinx.coroutines.withContext
  *   └─学校───┘ └日期┘ 考试 科目 卷型 页
  * 换考试时卷型/日期会变，所以把模板做成可替换的；当前默认值就是这场期中考试。
  */
-class AnswerSheetRepository {
+class AnswerSheetRepository(
+    private val clientFactory: () -> SchoolClient = { SchoolClient() },
+) {
 
     private var client: SchoolClient? = null
     private var userId: String? = null
@@ -30,7 +32,7 @@ class AnswerSheetRepository {
         get() = client != null && userId != null
 
     suspend fun bind(rawUrl: String): String = withContext(Dispatchers.IO) {
-        val fresh = SchoolClient()
+        val fresh = clientFactory()
         val uid = fresh.bindModule(rawUrl)
             ?: throw IllegalArgumentException("链接里没有 UserID，不是试卷系统的链接")
         val page = fresh.getText("/TPTQ/teacher/SeletedAnswerSheet.aspx")
@@ -80,14 +82,29 @@ class AnswerSheetRepository {
     }.flowOn(Dispatchers.IO)
 
     /** 用一张现成的 BrowseTestImage 地址校准模板（换考试时用）。 */
-    fun setTemplateFromSample(url: String) {
+    fun setTemplateFromSample(url: String): Boolean {
         val code = Regex("[?&]testImageCode=([0-9A-Za-z]+)", RegexOption.IGNORE_CASE)
-            .find(url)?.groupValues?.get(1) ?: return
-        if (code.length >= 26) {
-            codeBase = code.substring(0, 18)
-            paper = code.substring(20, 24)
+            .find(url)?.groupValues?.get(1) ?: return false
+        if (code.length < 26) return false
+        codeBase = code.substring(0, 18)
+        paper = code.substring(20, 24)
+        return true
+    }
+
+    fun setTemplate(base: String, paper: String) {
+        if (base.length == 18 && paper.length == 4) {
+            codeBase = base
+            this.paper = paper
         }
     }
+
+    fun resetTemplate() {
+        codeBase = DEFAULT_BASE
+        paper = DEFAULT_PAPER
+    }
+
+    val templateBase: String get() = codeBase
+    val templatePaper: String get() = paper
 
     fun reset() {
         client = null

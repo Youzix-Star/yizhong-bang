@@ -7,15 +7,23 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import top.youzix.bang.data.AccountStore
 import top.youzix.bang.data.AnswerSheetRepository
 import top.youzix.bang.data.AppTheme
+import top.youzix.bang.data.CloudAccount
+import top.youzix.bang.data.CloudClient
+import top.youzix.bang.data.CloudDevice
+import top.youzix.bang.data.CloudException
 import top.youzix.bang.data.DemoData
 import top.youzix.bang.data.Grade
 import top.youzix.bang.data.GradeRepository
 import top.youzix.bang.data.Meta
+import top.youzix.bang.data.ProfileResponse
 import top.youzix.bang.data.SettingsStore
 import top.youzix.bang.data.Sheet
 import top.youzix.bang.data.Student
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.io.BufferedOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -47,8 +55,15 @@ data class UiState(
     val error: String? = null,
     val gateError: String? = null,
     val demo: Boolean = false,
+    val cloud: Boolean = false,
+    val account: CloudAccount? = null,
+    val devices: List<CloudDevice> = emptyList(),
+    val syncMessage: String? = null,
     val answerBound: Boolean = false,
     val answerError: String? = null,
+    val schoolBound: Boolean = false,
+    val schoolError: String? = null,
+    val answerTemplate: String = "",
 )
 
 data class AnswerTarget(
@@ -74,10 +89,18 @@ data class ZipExportResult(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repo = GradeRepository()
-    private val answerRepo = AnswerSheetRepository()
+    private var answerRepo = AnswerSheetRepository()
     private val settingsStore = SettingsStore(application)
+    private val accountStore = AccountStore(application)
+    private val cloud = CloudClient()
+    private var restoreStarted = false
+    private var schoolRepo: GradeRepository? = null
+    private var schoolMeta: Meta? = null
+    private var cloudMeta: Meta? = null
 
     val settings = settingsStore.state
+    val savedQq: String
+        get() = accountStore.savedQq
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -90,6 +113,117 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var answerJob: Job? = null
 
     // ── 入口 ─────────────────────────────────────────────
+    fun loginCloud(qq: String) {
+        if (_state.value.busy) return
+        val clean = qq.trim()
+        if (!clean.matches(Regex("\\d{5,12}"))) {
+            _state.update { it.copy(gateError = "请输入 5—12 位 QQ 号") }
+            return
+        }
+        _state.update { it.copy(busy = true, gateError = null, cloud = true) }
+        viewModelScope.launch {
+            try {
+                val login = cloud.login(clean, accountStore.deviceId, accountStore.deviceName)
+                accountStore.saveSession(login.token, clean)
+                _state.update { it.copy(account = login.account, cloud = true) }
+                val profile = cloud.profile(login.token)
+                applyRemoteSettings(login.token, profile)
+                if (profile.account.status == "active") {
+                    openCloud(login.token, profile)
+                } else {
+                    showCloudAccount(profile)
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, gateError = friendly(e)) }
+            }
+        }
+    }
+
+    fun restoreCloudSession(manual: Boolean = false) {
+        if (_state.value.busy || (!manual && restoreStarted)) return
+        restoreStarted = true
+        val token = accountStore.token
+        if (token == null) {
+            _state.update { it.copy(cloud = savedQq.isNotBlank()) }
+            return
+        }
+        _state.update { it.copy(busy = true, gateError = null, cloud = true) }
+        viewModelScope.launch {
+            try {
+                val profile = cloud.profile(token)
+                applyRemoteSettings(token, profile)
+                if (profile.account.status == "active") {
+                    openCloud(token, profile)
+                } else {
+                    showCloudAccount(profile)
+                }
+            } catch (e: Exception) {
+                if (e is CloudException && e.httpCode == 401) accountStore.clearSession()
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        account = if (e is CloudException && e.httpCode == 401) null else it.account,
+                        gateError = friendly(e),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun showCloudAccount(profile: ProfileResponse) {
+        _state.update {
+            it.copy(
+                phase = Phase.Gate,
+                busy = false,
+                cloud = true,
+                account = profile.account,
+                devices = profile.devices,
+                gateError = profile.statusError ?: "账号当前不可用，请稍后重试",
+            )
+        }
+    }
+
+    private suspend fun openCloud(token: String, profile: ProfileResponse) {
+        repo.open(cloud.scoreEntryUrl(), cloud.baseUrl, token)
+        val meta = repo.meta()
+        cloudMeta = meta
+        // 成绩走服务器缓存；答题卡直接连一中，等用户补一条教师链接。
+        answerRepo = AnswerSheetRepository { SchoolClient() }
+        val merged = mergeMeta(meta, schoolMeta) ?: meta
+        _state.update {
+            it.copy(
+                meta = merged,
+                demo = false,
+                cloud = true,
+                account = profile.account,
+                devices = profile.devices,
+                busy = false,
+                phase = Phase.Main,
+                gateError = null,
+                error = null,
+                answerBound = schoolRepo != null && schoolMeta != null,
+                answerError = if (schoolRepo != null) null else "答题卡直连一中：在设置里补一条教师链接",
+                schoolBound = schoolRepo != null,
+            )
+        }
+        selectFirst(merged)
+    }
+
+    private suspend fun applyRemoteSettings(token: String, profile: ProfileResponse) {
+        if (profile.prefs.isEmpty()) {
+            cloud.saveProfile(token, settingsStore.exportPrefs())
+            return
+        }
+        val themeName = (profile.prefs["theme"] as? JsonPrimitive)?.contentOrNull
+        settingsStore.applyRemote(
+            theme = themeName?.let { name -> runCatching { AppTheme.valueOf(name) }.getOrNull() },
+            dynamicColor = (profile.prefs["dynamic_color"] as? JsonPrimitive)
+                ?.contentOrNull?.toBooleanStrictOrNull(),
+            amoled = (profile.prefs["amoled"] as? JsonPrimitive)
+                ?.contentOrNull?.toBooleanStrictOrNull(),
+        )
+    }
+
     fun submitLink(url: String) {
         if (_state.value.busy) return
         if (url.isBlank()) {
@@ -121,6 +255,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         meta = meta,
                         demo = false,
+                        cloud = false,
+                        account = null,
+                        devices = emptyList(),
+                        syncMessage = null,
                         busy = false,
                         phase = Phase.Main,
                         answerBound = answerBound,
@@ -131,6 +269,79 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, gateError = friendly(e)) }
             }
+        }
+    }
+
+    /**
+     * 云端模式下补一条教师链接：
+     * - 答题卡从此直连一中（快），不再经过服务器；
+     * - 服务器没有的考试由这条链接现查现用，不回写服务器。
+     */
+    fun bindSchoolLink(url: String) {
+        val clean = url.trim()
+        if (_state.value.busy) return
+        if (clean.isBlank()) {
+            _state.update { it.copy(schoolError = "先把成绩分析链接粘进来") }
+            return
+        }
+        _state.update { it.copy(busy = true, schoolError = null, gateError = null) }
+        viewModelScope.launch {
+            try {
+                val school = GradeRepository()
+                val session = school.open(clean)
+                val meta = school.meta()
+                val entry = session.answerSheetUrl
+                    ?: throw IllegalStateException("链接里没有「试卷分析」入口，请换成成绩分析那条")
+                val sheets = AnswerSheetRepository { SchoolClient() }
+                sheets.bind(entry)
+                schoolRepo = school
+                schoolMeta = meta
+                answerRepo = sheets
+                val merged = mergeMeta(cloudMeta, meta) ?: meta
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        meta = merged,
+                        schoolBound = true,
+                        schoolError = null,
+                        answerBound = true,
+                        answerError = null,
+                    )
+                }
+                applyTemplateFor(_state.value.grade, _state.value.exam)
+                loadSheet()
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, schoolError = friendly(e)) }
+            }
+        }
+    }
+
+    /** 用一条 BrowseTestImage 样例链接补齐当前考试的答题卡模板。 */
+    fun calibrateAnswer(sampleUrl: String) {
+        val snapshot = _state.value
+        if (sampleUrl.isBlank()) {
+            _state.update { it.copy(answerError = "先粘贴一条 BrowseTestImage 样例链接") }
+            return
+        }
+        if (!answerRepo.setTemplateFromSample(sampleUrl)) {
+            _state.update { it.copy(answerError = "链接里没有 testImageCode，换一条完整的答卷链接") }
+            return
+        }
+        settingsStore.setAnswerTemplate(
+            "${snapshot.grade}|${snapshot.exam}",
+            answerRepo.templateBase,
+            answerRepo.templatePaper,
+        )
+        _state.update {
+            it.copy(answerTemplate = "${answerRepo.templateBase} · ${answerRepo.templatePaper}", answerError = null)
+        }
+    }
+
+    private fun applyTemplateFor(grade: String, exam: String) {
+        val saved = settingsStore.answerTemplate("$grade|$exam")
+        if (saved != null) answerRepo.setTemplate(saved.first, saved.second) else answerRepo.resetTemplate()
+        _state.update {
+            it.copy(answerTemplate = "${answerRepo.templateBase} · ${answerRepo.templatePaper}")
         }
     }
 
@@ -145,6 +356,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         meta = payload.meta,
                         sheet = payload.sheet.copy(cached = true, at = System.currentTimeMillis()),
                         demo = true,
+                        cloud = false,
+                        account = null,
+                        devices = emptyList(),
+                        syncMessage = null,
                         answerBound = false,
                         grade = payload.meta.grades.firstOrNull()?.value ?: "",
                         exam = payload.meta.grades.firstOrNull()?.exams?.firstOrNull()?.value ?: "",
@@ -187,15 +402,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val id = ++requestId
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
+            val preferSchool = !hasExam(cloudMeta, snapshot.grade, snapshot.exam) &&
+                hasExam(schoolMeta, snapshot.grade, snapshot.exam)
             try {
-                val sheet = repo.sheet(snapshot.grade, snapshot.exam, snapshot.clazz, force)
+                val sheet = try {
+                    if (preferSchool) {
+                        (schoolRepo ?: repo).sheet(snapshot.grade, snapshot.exam, snapshot.clazz, force)
+                    } else {
+                        repo.sheet(snapshot.grade, snapshot.exam, snapshot.clazz, force)
+                    }
+                } catch (e: Exception) {
+                    val fallback = schoolRepo
+                    if (!preferSchool && fallback != null) {
+                        fallback.sheet(snapshot.grade, snapshot.exam, snapshot.clazz, force)
+                    } else {
+                        throw e
+                    }
+                }
                 if (id != requestId) return@launch
+                applyTemplateFor(snapshot.grade, snapshot.exam)
                 _state.update { it.copy(sheet = sheet, busy = false, expanded = emptySet()) }
             } catch (e: Exception) {
                 if (id != requestId) return@launch
-                _state.update { it.copy(busy = false, error = friendly(e), sheet = null) }
+                val hint = if (schoolRepo == null) {
+                    "服务器没有这场考试，可在设置里补一条教师链接"
+                } else {
+                    friendly(e)
+                }
+                _state.update { it.copy(busy = false, error = hint, sheet = null) }
             }
         }
+    }
+
+    private fun hasExam(meta: Meta?, grade: String, exam: String): Boolean =
+        meta?.grades?.firstOrNull { it.value == grade }?.exams?.any { it.value == exam } == true
+
+    private fun mergeMeta(primary: Meta?, extra: Meta?): Meta? {
+        if (primary == null) return extra
+        if (extra == null) return primary
+        val grades = LinkedHashMap<String, Grade>()
+        primary.grades.forEach { grades[it.value] = it }
+        extra.grades.forEach { grade ->
+            val current = grades[grade.value]
+            grades[grade.value] = if (current == null) grade else current.copy(
+                exams = (current.exams + grade.exams).distinctBy { it.value },
+                classes = (current.classes + grade.classes).distinctBy { it.value },
+            )
+        }
+        return primary.copy(grades = grades.values.toList())
     }
 
     fun refresh() {
@@ -272,10 +526,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         answerJob?.cancel()
         answerJob = null
         _answer.value = AnswerState()
+        val token = accountStore.token
+        accountStore.clearSession()
+        answerRepo.reset()
+        answerRepo = AnswerSheetRepository()
+        schoolRepo = null
+        schoolMeta = null
+        cloudMeta = null
+        _state.value = UiState(phase = Phase.Gate, cloud = savedQq.isNotBlank())
         viewModelScope.launch {
+            if (token != null) runCatching { cloud.logout(token) }
             repo.reset()
-            answerRepo.reset()
-            _state.value = UiState(phase = Phase.Gate)
         }
     }
 
@@ -295,7 +556,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!snapshot.answerBound) {
             _answer.value = AnswerState(
                 target = target,
-                error = "还没有绑定答题卡链接。退出后重新粘贴试卷分析链接即可。",
+                error = "还没有教师链接：在设置里补一条成绩分析链接后即可看答题卡。",
             )
             return
         }
@@ -451,15 +712,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun safePart(text: String): String =
         text.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "未命名" }
 
-    fun setTheme(theme: AppTheme) = settingsStore.setTheme(theme)
-    fun setDynamicColor(enabled: Boolean) = settingsStore.setDynamicColor(enabled)
-    fun setAmoled(enabled: Boolean) = settingsStore.setAmoled(enabled)
+    fun setTheme(theme: AppTheme) {
+        settingsStore.setTheme(theme)
+        pushSettings()
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        settingsStore.setDynamicColor(enabled)
+        pushSettings()
+    }
+
+    fun setAmoled(enabled: Boolean) {
+        settingsStore.setAmoled(enabled)
+        pushSettings()
+    }
+
+    private fun pushSettings() {
+        if (!_state.value.cloud) return
+        val token = accountStore.token ?: return
+        viewModelScope.launch {
+            try {
+                cloud.saveProfile(token, settingsStore.exportPrefs())
+            } catch (e: Exception) {
+                _state.update { it.copy(syncMessage = "同步失败：${friendly(e)}") }
+            }
+        }
+    }
+
+    fun syncNow() {
+        val token = accountStore.token ?: return
+        if (!_state.value.cloud) return
+        _state.update { it.copy(syncMessage = "正在同步…") }
+        viewModelScope.launch {
+            try {
+                cloud.saveProfile(token, settingsStore.exportPrefs())
+                val profile = cloud.profile(token)
+                _state.update {
+                    it.copy(
+                        account = profile.account,
+                        devices = profile.devices,
+                        syncMessage = "已同步 · " + SimpleDateFormat("HH:mm", Locale.CHINA).format(Date()),
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(syncMessage = "同步失败：${friendly(e)}") }
+            }
+        }
+    }
 
     private fun friendly(e: Exception): String {
         val text = e.message ?: return "网络不太顺，稍后重试"
         return when {
-            text.contains("timeout", ignoreCase = true) -> "连接学校服务器超时了"
-            text.contains("Unable to resolve host", ignoreCase = true) -> "解析不到学校服务器，检查一下网络"
+            text.contains("timeout", ignoreCase = true) -> "连接服务器超时了"
+            text.contains("Unable to resolve host", ignoreCase = true) -> "解析不到服务器，检查一下网络"
             else -> text
         }
     }
