@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,8 +61,6 @@ import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.icon.extended.Link
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
@@ -242,26 +241,18 @@ fun AboutScreen(
                 }
 
             }
-                GlassTopAppBar(
-                    title = "关于",
-                    backdrop = aboutBackdrop,
-                    expandable = false,
-                    titleAlpha = { barAlpha },
-                    backgroundAlpha = { barAlpha },
-                    navigationIcon = {
-                        GlassIconButton(
-                            onClick = onClose,
-                            backdrop = aboutBackdrop,
-                            surfaceAlpha = barAlpha,
-                        ) {
-                            Icon(
-                                imageVector = MiuixIcons.ChevronBackward,
-                                contentDescription = "返回",
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    },
-                )
+                CompositionLocalProvider(
+                    LocalTopAppBarBackdrop provides aboutBackdrop,
+                    LocalTopAppBarTitleAlpha provides { barAlpha },
+                    LocalBlurEnabled provides glass.useOs4,
+                ) {
+                    AdaptiveTopAppBar(
+                        title = "关于",
+                        expandable = false,
+                        isContentScrolled = barAlpha > 0f,
+                        navigationIcon = { BackNavigationIcon(onClick = onClose) },
+                    )
+                }
             EggOverlay(egg)
         }
     }
