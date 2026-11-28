@@ -151,7 +151,7 @@ fun ContributorWall(modifier: Modifier = Modifier) {
             }
         }
     }
-    var zoom by rememberSaveable { mutableFloatStateOf(1.5f) }
+    var zoom by rememberSaveable { mutableFloatStateOf(MaxWallZoom) }
     var offset by rememberSaveable(stateSaver = WallOffsetSaver) { mutableStateOf(Offset.Zero) }
     var motionJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
