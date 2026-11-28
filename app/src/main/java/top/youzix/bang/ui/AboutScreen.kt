@@ -59,6 +59,8 @@ import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.icon.extended.Link
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
@@ -76,6 +78,7 @@ fun AboutScreen(
     var upToDate by remember { mutableStateOf(false) }
     var updateError by remember { mutableStateOf<String?>(null) }
     val egg = remember { EggController() }
+    val glass = LocalMiuixComponentScope.current
 
     val scrollProgress by remember {
         derivedStateOf {
@@ -190,6 +193,17 @@ fun AboutScreen(
                         )
                     }
                 }
+                item {
+                    Text(
+                        text = "关注塔菲谢谢喵",
+                        fontSize = 11.sp,
+                        color = colors.onSurfaceVariantSummary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                    )
+                }
                 item { Spacer(Modifier.height(240.dp)) }
                 }
 
@@ -222,38 +236,21 @@ fun AboutScreen(
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.surface.copy(alpha = barAlpha)),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .height(56.dp)
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = onClose) {
+                GlassTopAppBar(
+                    title = "关于",
+                    backdrop = glass.pageBackdrop,
+                    alpha = barAlpha,
+                    backgroundAlpha = { barAlpha },
+                    navigationIcon = {
+                        GlassIconButton(onClick = onClose, backdrop = glass.pageBackdrop) {
                             Icon(
                                 imageVector = MiuixIcons.ChevronBackward,
                                 contentDescription = "返回",
                                 modifier = Modifier.size(24.dp),
                             )
                         }
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = "关于",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.onSurface.copy(alpha = barAlpha),
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Spacer(Modifier.width(48.dp))
-                    }
-                }
+                    },
+                )
             }
             EggOverlay(egg)
         }
