@@ -114,6 +114,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _answer = MutableStateFlow(AnswerState())
     val answer: StateFlow<AnswerState> = _answer.asStateFlow()
 
+    init {
+        // 启动即尝试上一次保存的分析链接；已登录 QQ 时由云端流程自动重绑。
+        val savedLink = settingsStore.schoolLink
+        if (accountStore.token == null && savedLink.isNotBlank()) {
+            submitLink(savedLink)
+        }
+    }
+
     private var requestId = 0
     private var answerRequestId = 0
     private var answerJob: Job? = null

@@ -110,6 +110,14 @@ fun SettingsTab(
                         onClick = viewModel::syncNow,
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
+                    state.syncMessage?.let {
+                        Text(
+                            text = it,
+                            fontSize = 11.5.sp,
+                            color = if (it.startsWith("同步失败")) colors.error else colors.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
 
                     Text(
                         text = "分析链接",
