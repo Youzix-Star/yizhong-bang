@@ -64,8 +64,9 @@ fun SettingsTab(
     ) {
         item { Spacer(Modifier.height(4.dp)) }
         if (state.cloud) {
-            item { SettingsSectionTitle("账号与同步") }
+            item { SettingsSectionTitle("账号与分析链接") }
             item {
+                var link by remember { mutableStateOf("") }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -103,66 +104,27 @@ fun SettingsTab(
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(top = 14.dp),
                     )
-                    Text(
-                        text = "同一账号会自动同步外观设置",
-                        fontSize = 12.sp,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
                     TextButton(
                         text = "立即同步",
                         onClick = viewModel::syncNow,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
-                    Text(
-                        text = state.syncMessage ?: "成绩与答题卡按需读取，不会打包同步到其他设备。",
-                        fontSize = 11.5.sp,
-                        lineHeight = 17.sp,
-                        color = if (state.syncMessage?.startsWith("同步失败") == true) colors.error else colors.onSurfaceVariantSummary,
-                    )
-                }
-            }
-        }
 
-        if (state.cloud) {
-            item { SettingsSectionTitle("教师链接与答题卡") }
-            item {
-                var link by remember { mutableStateOf("") }
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                    insideMargin = PaddingValues(16.dp),
-                ) {
-                    Text("教师链接", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = if (state.schoolBound) {
-                            "已绑定：答题卡直连一中，服务器没有的考试会现查现用"
-                        } else {
-                            "补一条成绩分析链接才能看答题卡，也能查服务器没有的考试"
-                        },
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+                        text = "分析链接",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 10.dp),
                     )
                     MiniField(link, { link = it }, "粘贴成绩分析链接")
                     TextButton(
                         text = if (state.schoolBound) "更换链接" else "绑定链接",
                         onClick = { viewModel.bindSchoolLink(link) },
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     )
                     state.schoolError?.let {
-                        Text(it, fontSize = 11.5.sp, color = colors.error, modifier = Modifier.padding(top = 4.dp))
+                        Text(it, fontSize = 11.5.sp, color = colors.error, modifier = Modifier.padding(top = 6.dp))
                     }
-
-                    Text(
-                        text = "答题卡模板：" + state.answerTemplate.ifBlank { "内置（高一期中 / 高三 11 月月考）" },
-                        fontSize = 11.5.sp,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
                 }
             }
         }

@@ -19,6 +19,7 @@ import top.youzix.bang.data.Grade
 import top.youzix.bang.data.GradeRepository
 import top.youzix.bang.data.Meta
 import top.youzix.bang.data.ProfileResponse
+import top.youzix.bang.data.ResultCache
 import top.youzix.bang.data.SchoolClient
 import top.youzix.bang.data.SettingsStore
 import top.youzix.bang.data.Sheet
@@ -93,6 +94,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var answerRepo = AnswerSheetRepository()
     private val settingsStore = SettingsStore(application)
     private val accountStore = AccountStore(application)
+    private val cache = ResultCache(application)
     private val cloud = CloudClient()
     private var restoreStarted = false
     private var schoolRepo: GradeRepository? = null
@@ -197,7 +199,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun openCloud(token: String, profile: ProfileResponse) {
         repo.open(cloud.scoreEntryUrl(), cloud.baseUrl, token)
-        val meta = repo.meta()
+        val meta = runCatching { repo.meta() }.getOrElse { cache.readMeta() ?: throw it }
+        cache.writeMeta(meta)
         cloudMeta = meta
         // 成绩走服务器缓存；答题卡直接连一中，等用户补一条教师链接。
         answerRepo = AnswerSheetRepository { SchoolClient() }
@@ -246,7 +249,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val session = repo.open(url)
-                val meta = repo.meta()
+                val meta = runCatching { repo.meta() }.getOrElse { cache.readMeta() ?: throw it }
+                cache.writeMeta(meta)
 
                 answerRepo.reset()
                 var answerBound = false
@@ -394,6 +398,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val preferSchool = !hasExam(cloudMeta, snapshot.grade, snapshot.exam) &&
                 hasExam(schoolMeta, snapshot.grade, snapshot.exam)
+            val cacheKey = "${snapshot.grade}|${snapshot.exam}|${snapshot.clazz}"
+            if (!force) {
+                cache.readSheet(cacheKey)?.let { hit ->
+                    if (id == requestId) {
+                        _state.update { it.copy(sheet = hit.copy(cached = true), busy = true) }
+                    }
+                }
+            }
             try {
                 val sheet = try {
                     if (preferSchool) {
@@ -410,6 +422,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 if (id != requestId) return@launch
+                cache.writeSheet(cacheKey, sheet)
                 applyTemplateFor(snapshot.grade, snapshot.exam)
                 _state.update { it.copy(sheet = sheet, busy = false, expanded = emptySet()) }
             } catch (e: Exception) {
