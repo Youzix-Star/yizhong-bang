@@ -66,8 +66,21 @@ class AnswerSheetRepository(
             ?: throw IllegalStateException("找不到这个学生的答卷编号")
 
         var emitted = 0
+        // 政史地不一定排在列表第 7/8/9 位，按科目名映射学校编码，避免顺序不同就取不到。
+        val subjectCode = when (subject.trim()) {
+            "语文" -> 1
+            "数学" -> 2
+            "英语" -> 3
+            "物理" -> 4
+            "化学" -> 5
+            "生物" -> 6
+            "政治" -> 7
+            "历史" -> 8
+            "地理" -> 9
+            else -> subjectIndex + 1
+        }
         for (page in 1..MAX_PAGES) {
-            val code = codeBase + "%02d".format(subjectIndex + 1) + paper + "%02d".format(page)
+            val code = codeBase + "%02d".format(subjectCode) + paper + "%02d".format(page)
             val url = "/TPTQ/ShowImage.aspx?testImageCode=$code" +
                 "&studentCode=$studentCode&imageCount=$MAX_PAGES" +
                 "&CouseText=${enc(subject)}&ClassName=${enc(className)}"
