@@ -34,6 +34,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.youzix.bang.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -55,11 +56,13 @@ fun WelcomeScreen(
 ) {
     val leaving = false
     val canEnter = true
-    val animate = true
+    val animate = remember { ValueAnimator.areAnimatorsEnabled() }
     val mark = remember { Animatable(if (animate) 0f else 1f) }
     val title = remember { Animatable(if (animate) 0f else 1f) }
     val action = remember { Animatable(if (animate) 0f else 1f) }
     val light = remember { Animatable(if (animate) 0f else 1f) }
+    val scope = rememberCoroutineScope()
+    val leave = remember { Animatable(0f) }
     var pageOrigin by remember { mutableStateOf(Offset.Zero) }
     var markCenter by remember { mutableStateOf(Offset.Unspecified) }
     LaunchedEffect(animate) {
@@ -99,6 +102,11 @@ fun WelcomeScreen(
     Box(
         modifier.fillMaxSize()
             .onGloballyPositioned { pageOrigin = it.positionInRoot() }
+            .graphicsLayer {
+                alpha = 1f - leave.value
+                scaleX = 1f - 0.05f * leave.value
+                scaleY = 1f - 0.05f * leave.value
+            }
             .background(scheme.background),
     ) {
         AboutEffectBackground(
@@ -168,7 +176,14 @@ fun WelcomeScreen(
                     colors = CardDefaults.defaultColors(
                         color = if (!dark && capture != null) Color.Transparent else disc,
                     ),
-                    onClick = onEnter.takeIf { action.value >= 0.95f },
+                    onClick = onEnter.takeIf { action.value >= 0.95f }?.let {
+                        {
+                            scope.launch {
+                                leave.animateTo(1f, tween(320))
+                                onEnter()
+                            }
+                        }
+                    },
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
