@@ -44,12 +44,13 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 @Composable
-fun OverviewTab(state: UiState, viewModel: MainViewModel, scrollBehavior: ScrollBehavior, topInset: androidx.compose.ui.unit.Dp = 0.dp) {
+fun OverviewTab(state: UiState, viewModel: MainViewModel, scrollBehavior: ScrollBehavior, topInset: androidx.compose.ui.unit.Dp = 0.dp, onGoSettings: () -> Unit = {}) {
     val sheet = state.sheet
     val listState = rememberLazyListState()
 
@@ -62,6 +63,29 @@ fun OverviewTab(state: UiState, viewModel: MainViewModel, scrollBehavior: Scroll
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp + topInset, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (!state.cloud && state.meta == null) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 16.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("还没登录", fontSize = 15.sp)
+                            Text(
+                                "去设置里绑定 QQ 号或成绩分析链接",
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        TextButton(text = "去设置", onClick = onGoSettings)
+                    }
+                }
+            }
+        }
         if (sheet == null) {
             item { SectionTitle(if (state.busy) "正在取数" else "班级总览") }
             item {

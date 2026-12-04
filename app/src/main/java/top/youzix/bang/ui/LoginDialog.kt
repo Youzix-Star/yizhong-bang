@@ -33,7 +33,7 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** 进入主页后弹出的登录框：QQ 号或成绩分析链接，回车/点击即可。 */
 @Composable
-fun LoginDialog(state: UiState, viewModel: MainViewModel) {
+fun LoginDialog(state: UiState, viewModel: MainViewModel, onDismiss: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     var input by remember { mutableStateOf("") }
 
@@ -41,8 +41,8 @@ fun LoginDialog(state: UiState, viewModel: MainViewModel) {
         show = true,
         title = "登录一中帮",
         summary = "输入 QQ 号，或粘贴成绩分析链接",
-        onDismissRequest = {},
-        onDismissFinished = {},
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismiss,
     ) {
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Box(

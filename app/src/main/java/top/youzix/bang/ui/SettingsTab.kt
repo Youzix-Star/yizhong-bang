@@ -54,6 +54,11 @@ fun SettingsTab(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val colors = MiuixTheme.colorScheme
+    var showLogin by remember { mutableStateOf(false) }
+
+    if (showLogin) {
+        LoginDialog(state = state, viewModel = viewModel, onDismiss = { showLogin = false })
+    }
 
     LazyColumn(
         state = rememberLazyListState(),
@@ -64,6 +69,32 @@ fun SettingsTab(
         contentPadding = PaddingValues(top = topInset, bottom = 104.dp),
     ) {
         item { Spacer(Modifier.height(4.dp)) }
+        if (!state.cloud) {
+            item { SettingsSectionTitle("账号") }
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    cornerRadius = 18.dp,
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("登录一中帮", fontSize = 15.sp)
+                        Text(
+                            "用 QQ 号或成绩分析链接登录，随时可以换",
+                            fontSize = 12.sp,
+                            color = colors.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+                        )
+                        TextButton(
+                            text = "去登录",
+                            onClick = { showLogin = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
         if (state.cloud) {
             item { SettingsSectionTitle("账号与分析链接") }
             item {

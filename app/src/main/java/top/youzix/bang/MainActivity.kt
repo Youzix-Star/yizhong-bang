@@ -28,7 +28,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import top.youzix.bang.data.UpdateChecker
 import top.youzix.bang.data.UpdateInfo
 import top.youzix.bang.ui.AppNavHost
-import top.youzix.bang.ui.LoginDialog
 import top.youzix.bang.ui.MiuixHost
 import top.youzix.bang.ui.UpdateDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -100,11 +99,9 @@ class MainActivity : ComponentActivity() {
                     isRenderEffectSupported()
 
                 val entrance = remember { Animatable(0f) }
-                var loginReady by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) {
-                    // 回弹入场：dampingRatio < 1 会有一次轻微过冲。
-                    entrance.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 300f))
-                    loginReady = true
+                    // 回弹入场：dampingRatio < 1 会有一次过冲。
+                    entrance.animateTo(1f, spring(dampingRatio = 0.38f, stiffness = 260f))
                 }
                 MiuixHost(
                     useOs4 = os4,
@@ -129,9 +126,6 @@ class MainActivity : ComponentActivity() {
                                 .background(MiuixTheme.colorScheme.background),
                         )
                         AppNavHost(state, viewModel, scope)
-                        if (loginReady && state.account == null && state.meta == null && !state.demo) {
-                            LoginDialog(state, viewModel)
-                        }
                     }
                 }
                 updateInfo?.let { info ->

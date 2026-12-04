@@ -121,7 +121,7 @@ fun MainScreen(
                 }
                 Box(modifier = Modifier.weight(1f)) {
                     when (tab) {
-                        0 -> OverviewTab(state, viewModel, scrollBehavior, topInset)
+                        0 -> OverviewTab(state, viewModel, scrollBehavior, topInset, onGoSettings = { tab = 2 })
                         1 -> ScoresTab(
                             state = state,
                             viewModel = viewModel,
