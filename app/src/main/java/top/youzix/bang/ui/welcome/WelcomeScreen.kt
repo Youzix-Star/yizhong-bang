@@ -38,8 +38,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.blur.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.NextForward
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.PI
@@ -202,7 +201,7 @@ fun WelcomeScreen(
                             )
                         }
                         Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.NextForward),
+                            imageVector = MiuixIcons.ChevronForward,
                             contentDescription = null,
                             modifier = Modifier.size(36.dp),
                             tint = Color.White,
