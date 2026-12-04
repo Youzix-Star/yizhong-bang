@@ -102,11 +102,6 @@ fun WelcomeScreen(
     Box(
         modifier.fillMaxSize()
             .onGloballyPositioned { pageOrigin = it.positionInRoot() }
-            .graphicsLayer {
-                alpha = 1f - leave.value
-                scaleX = 1f - 0.05f * leave.value
-                scaleY = 1f - 0.05f * leave.value
-            }
             .background(scheme.background),
     ) {
         AboutEffectBackground(
@@ -176,14 +171,7 @@ fun WelcomeScreen(
                     colors = CardDefaults.defaultColors(
                         color = if (!dark && capture != null) Color.Transparent else disc,
                     ),
-                    onClick = onEnter.takeIf { action.value >= 0.95f }?.let {
-                        {
-                            scope.launch {
-                                leave.animateTo(1f, tween(320))
-                                onEnter()
-                            }
-                        }
-                    },
+                    onClick = onEnter.takeIf { action.value >= 0.95f },
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
