@@ -15,6 +15,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import top.youzix.bang.ui.welcome.WelcomeScreen
 import androidx.core.view.WindowCompat
@@ -96,10 +99,22 @@ class MainActivity : ComponentActivity() {
                 val os4 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     isRenderEffectSupported()
 
+                val entrance = remember { Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    // 回弹入场：dampingRatio < 1 会有一次轻微过冲。
+                    entrance.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 300f))
+                }
                 MiuixHost(
                     useOs4 = os4,
                     useBlur = os4,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = entrance.value.coerceIn(0f, 1f)
+                            val scale = 0.92f + 0.08f * entrance.value
+                            scaleX = scale
+                            scaleY = scale
+                        },
                 ) { scope ->
                     Box(
                         modifier = Modifier
