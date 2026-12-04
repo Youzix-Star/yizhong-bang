@@ -19,7 +19,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
-import top.youzix.bang.ui.guide.GuideScreen
+import top.youzix.bang.ui.welcome.WelcomeScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -55,8 +55,9 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(welcomePrefs.getBoolean("seen", false))
             }
             if (!welcomeDone) {
-                GuideScreen(
-                    onFinish = {
+                WelcomeScreen(
+                    dark = isSystemInDarkTheme(),
+                    onEnter = {
                         welcomePrefs.edit().putBoolean("seen", true).apply()
                         welcomeDone = true
                     },
