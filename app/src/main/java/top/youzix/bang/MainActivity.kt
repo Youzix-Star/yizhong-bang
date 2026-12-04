@@ -24,9 +24,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import top.youzix.bang.data.UpdateChecker
 import top.youzix.bang.data.UpdateInfo
-import top.youzix.bang.ui.AgreementScreen
 import top.youzix.bang.ui.AppNavHost
-import top.youzix.bang.ui.GateScreen
+import top.youzix.bang.ui.LoginDialog
 import top.youzix.bang.ui.MiuixHost
 import top.youzix.bang.ui.UpdateDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -62,14 +61,11 @@ class MainActivity : ComponentActivity() {
                 )
                 return@setContent
             }
-            var agreed by remember {
-                mutableStateOf(agreementPrefs.getBoolean("accepted_v1", false))
-            }
             var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
             var updateChecked by remember { mutableStateOf(false) }
 
-            LaunchedEffect(agreed) {
-                if (agreed && !updateChecked) {
+            LaunchedEffect(Unit) {
+                if (!updateChecked) {
                     updateChecked = true
                     updateInfo = UpdateChecker.check()
                 }
@@ -82,9 +78,7 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
 
-            LaunchedEffect(agreed) {
-                if (agreed) viewModel.restoreCloudSession()
-            }
+            LaunchedEffect(Unit) { viewModel.restoreCloudSession() }
 
             YzTheme(
                 theme = settings.theme,
@@ -107,28 +101,19 @@ class MainActivity : ComponentActivity() {
                     useBlur = os4,
                     modifier = Modifier.fillMaxSize(),
                 ) { scope ->
-                    if (!agreed) {
-                        AgreementScreen(
-                            onAccept = {
-                                agreementPrefs.edit().putBoolean("accepted_v1", true).apply()
-                                agreed = true
-                            },
-                        )
-                    } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(scope.pageBackdropModifier),
+                    ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .then(scope.pageBackdropModifier),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MiuixTheme.colorScheme.background),
-                            )
-                            when (state.phase) {
-                                Phase.Gate -> GateScreen(state, viewModel)
-                                Phase.Main -> AppNavHost(state, viewModel, scope)
-                            }
+                                .background(MiuixTheme.colorScheme.background),
+                        )
+                        AppNavHost(state, viewModel, scope)
+                        if (state.account == null && state.meta == null && !state.demo) {
+                            LoginDialog(state, viewModel)
                         }
                     }
                 }
