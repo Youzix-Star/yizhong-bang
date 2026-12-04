@@ -63,6 +63,9 @@ fun WelcomeScreen(
     val light = remember { Animatable(if (animate) 0f else 1f) }
     val scope = rememberCoroutineScope()
     val leave = remember { Animatable(0f) }
+    val expand = remember { Animatable(0f) }
+    var btnCenter by remember { mutableStateOf(Offset.Unspecified) }
+    var btnRadius by remember { mutableFloatStateOf(0f) }
     var pageOrigin by remember { mutableStateOf(Offset.Zero) }
     var markCenter by remember { mutableStateOf(Offset.Unspecified) }
     LaunchedEffect(animate) {
@@ -99,6 +102,7 @@ fun WelcomeScreen(
         }
     }
     val continueLabel = "进入一中帮"
+    val disc = if (dark) Color(0xFF494167) else Color(0xFF9B86EA)
     Box(
         modifier.fillMaxSize()
             .onGloballyPositioned { pageOrigin = it.positionInRoot() }
@@ -161,12 +165,16 @@ fun WelcomeScreen(
                         ),
                     color = scheme.onBackground,
                 )
-                val disc = if (dark) Color(0xFF494167) else Color(0xFF9B86EA)
                 Card(
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .welcomeEntrance({ action.value }, 18.dp, 4.dp)
                         .padding(4.5.dp)
                         .size(WelcomeButtonSize)
+                        .onGloballyPositioned {
+                            val c = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f) - pageOrigin
+                            btnCenter = c
+                            btnRadius = it.size.width / 2f
+                        }
                         .clip(CircleShape)
                         .semantics {
                             contentDescription = continueLabel
@@ -179,7 +187,7 @@ fun WelcomeScreen(
                     onClick = onEnter.takeIf { action.value >= 0.95f }?.let {
                         {
                             scope.launch {
-                                leave.animateTo(1f, tween(320))
+                                expand.animateTo(1f, tween(420))
                                 onEnter()
                             }
                         }
@@ -218,6 +226,17 @@ fun WelcomeScreen(
                 }
             }
             Spacer(Modifier.weight(20f))
+        }
+
+        if (expand.value > 0f && btnCenter.isSpecified) {
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                val maxRadius = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat()
+                drawCircle(
+                    color = disc,
+                    radius = btnRadius + (maxRadius - btnRadius) * expand.value,
+                    center = btnCenter,
+                )
+            }
         }
     }
 }
