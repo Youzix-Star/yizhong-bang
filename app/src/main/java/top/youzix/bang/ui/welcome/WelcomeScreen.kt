@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,7 +55,7 @@ fun WelcomeScreen(
 ) {
     val leaving = false
     val canEnter = true
-    val animate = remember { ValueAnimator.areAnimatorsEnabled() }
+    val animate = true
     val mark = remember { Animatable(if (animate) 0f else 1f) }
     val title = remember { Animatable(if (animate) 0f else 1f) }
     val action = remember { Animatable(if (animate) 0f else 1f) }
@@ -123,20 +124,12 @@ fun WelcomeScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
-                    painter = painterResource(R.drawable.welcome_mark),
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
                     contentDescription = null,
-                    modifier = Modifier.requiredSize(200.dp).then(
-                        capture?.let {
-                            Modifier.textureBlur(
-                                backdrop = it,
-                                shape = RoundedCornerShape(24.dp),
-                                blurRadius = 200f,
-                                noiseCoefficient = BlurDefaults.NoiseCoefficient,
-                                colors = BlurColors(blendColors = titleBlend),
-                                contentBlendMode = BlendMode.DstIn,
-                            )
-                        } ?: Modifier,
-                    ),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(96.dp)
+                        .clip(CircleShape),
                 )
             }
             Box(Modifier.weight(40f).fillMaxWidth()) {
