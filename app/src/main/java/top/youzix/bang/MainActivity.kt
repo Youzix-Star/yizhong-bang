@@ -15,6 +15,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.isSystemInDarkTheme
+import top.youzix.bang.ui.welcome.WelcomeScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -44,8 +46,22 @@ class MainActivity : ComponentActivity() {
         }
 
         val agreementPrefs = getSharedPreferences("yz_agreement", MODE_PRIVATE)
+        val welcomePrefs = getSharedPreferences("yz_welcome", MODE_PRIVATE)
 
         setContent {
+            var welcomeDone by remember {
+                mutableStateOf(welcomePrefs.getBoolean("seen", false))
+            }
+            if (!welcomeDone) {
+                WelcomeScreen(
+                    dark = isSystemInDarkTheme(),
+                    onEnter = {
+                        welcomePrefs.edit().putBoolean("seen", true).apply()
+                        welcomeDone = true
+                    },
+                )
+                return@setContent
+            }
             var agreed by remember {
                 mutableStateOf(agreementPrefs.getBoolean("accepted_v1", false))
             }
