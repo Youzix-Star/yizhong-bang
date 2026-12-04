@@ -100,9 +100,11 @@ class MainActivity : ComponentActivity() {
                     isRenderEffectSupported()
 
                 val entrance = remember { Animatable(0f) }
+                var loginReady by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) {
                     // 回弹入场：dampingRatio < 1 会有一次轻微过冲。
-                    entrance.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 300f))
+                    entrance.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 300f))
+                    loginReady = true
                 }
                 MiuixHost(
                     useOs4 = os4,
@@ -127,7 +129,7 @@ class MainActivity : ComponentActivity() {
                                 .background(MiuixTheme.colorScheme.background),
                         )
                         AppNavHost(state, viewModel, scope)
-                        if (state.account == null && state.meta == null && !state.demo) {
+                        if (loginReady && state.account == null && state.meta == null && !state.demo) {
                             LoginDialog(state, viewModel)
                         }
                     }
