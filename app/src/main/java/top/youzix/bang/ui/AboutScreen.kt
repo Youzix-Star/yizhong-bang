@@ -121,11 +121,18 @@ fun AboutScreen(
                         .fillMaxSize()
                         .navigationBarsPadding(),
                     contentPadding = PaddingValues(
-                        top = statusBarTop + 280.dp,
+                        top = statusBarTop,
                         bottom = 32.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
+                    item(key = "logoSpacer") {
+                        Spacer(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(headerHeight + 218.dp),
+                        )
+                    }
                     item { SmallTitle("关于") }
                     item {
                         GlassCard(
@@ -213,13 +220,6 @@ fun AboutScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp),
-                    )
-                }
-                item(key = "logoSpacer") {
-                    Spacer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(headerHeight + 218.dp),
                     )
                 }
                 }
