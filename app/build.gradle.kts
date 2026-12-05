@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "top.youzix.bang"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 37
         versionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 67
         versionName = findProperty("versionName") as String? ?: "1.0.67"
