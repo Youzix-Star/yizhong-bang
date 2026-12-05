@@ -16,8 +16,10 @@ android {
         targetSdk = 37
         versionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 67
         versionName = findProperty("versionName") as String? ?: "1.0.67"
-        val cloudBaseUrl = providers.gradleProperty("cloudBaseUrl")
-            .orElse("http://111.229.86.188:8080")
+        // 服务地址不写进仓库：CI 用 CLOUD_BASE_URL 环境变量注入，本地可用 -PcloudBaseUrl 覆盖。
+        val cloudBaseUrl = providers.environmentVariable("CLOUD_BASE_URL")
+            .orElse(providers.gradleProperty("cloudBaseUrl"))
+            .orElse("https://bang.youzix.top")
             .get()
         buildConfigField("String", "CLOUD_BASE_URL", "\"$cloudBaseUrl\"")
     }

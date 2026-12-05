@@ -17,6 +17,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CLOUD_BASE_URL: ${{ secrets.CLOUD_BASE_URL }}
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
