@@ -36,13 +36,14 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
     val glass = LocalMiuixComponentScope.current
     val context = LocalContext.current
     var showBackup by remember { mutableStateOf(false) }
+    val hasMirror = info.mirrorUrl.isNotBlank()
 
     GlassDialog(
         onDismissRequest = onDismiss,
         show = true,
         backdrop = glass.pageBackdrop,
         title = "发现新版本 v${info.version}",
-        summary = "选择更新源",
+        summary = if (hasMirror) "推荐使用高速更新" else "选择更新源",
         onDismissFinished = onDismiss,
     ) {
         Column(
@@ -63,16 +64,24 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
                 )
             }
 
-            SourceCard(
-                title = "蓝奏云",
-                summary = "提取码：3oac",
-                onClick = { openUrl(context, "https://wwaya.lanzouv.com/b00zz4gtbc") },
-            )
-            SourceCard(
-                title = "GitHub Release",
-                summary = "在 GitHub 下载最新 APK",
-                onClick = { openUrl(context, info.releaseUrl) },
-            )
+            if (hasMirror) {
+                SourceCard(
+                    title = "高速更新（推荐）",
+                    summary = "从一中帮服务器直接下载，国内速度快",
+                    onClick = { openUrl(context, info.mirrorUrl) },
+                )
+            } else {
+                SourceCard(
+                    title = "蓝奏云",
+                    summary = "提取码：3oac",
+                    onClick = { openUrl(context, "https://wwaya.lanzouv.com/b00zz4gtbc") },
+                )
+                SourceCard(
+                    title = "GitHub Release",
+                    summary = "在 GitHub 下载最新 APK",
+                    onClick = { openUrl(context, info.releaseUrl) },
+                )
+            }
 
             TextButton(
                 text = if (showBackup) "收起备用更新源" else "备用更新源",
@@ -81,6 +90,18 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
             )
 
             if (showBackup) {
+                if (hasMirror) {
+                    SourceCard(
+                        title = "蓝奏云",
+                        summary = "提取码：3oac",
+                        onClick = { openUrl(context, "https://wwaya.lanzouv.com/b00zz4gtbc") },
+                    )
+                    SourceCard(
+                        title = "GitHub Release",
+                        summary = "在 GitHub 下载最新 APK",
+                        onClick = { openUrl(context, info.releaseUrl) },
+                    )
+                }
                 SourceCard(
                     title = "小飞机云盘",
                     summary = "备用下载",
