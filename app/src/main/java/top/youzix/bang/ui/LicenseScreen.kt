@@ -16,7 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,8 +46,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -58,12 +61,23 @@ fun LicenseScreen(onClose: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     var selected by remember { mutableStateOf<Library?>(null) }
 
-    val backdrop = rememberMiuixBlurBackdrop(LocalMiuixComponentScope.current.useOs4)
+    val glass = LocalMiuixComponentScope.current
+    val backdrop = rememberMiuixBlurBackdrop(glass.useOs4)
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val listState = rememberLazyListState()
+    val scrollProgress by remember {
+        derivedStateOf {
+            val index = listState.firstVisibleItemIndex
+            val offset = listState.firstVisibleItemScrollOffset
+            if (index > 0) 1f else (offset / 140f).coerceIn(0f, 1f)
+        }
+    }
+    val barAlpha by animateFloatAsState(targetValue = scrollProgress, animationSpec = tween(200))
 
     PredictiveBackContainer(onBack = onClose) {
         Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier)
@@ -78,19 +92,18 @@ fun LicenseScreen(onClose: () -> Unit) {
                 item { Spacer(Modifier.navigationBarsPadding()) }
             }
 
-            GlassTopAppBar(
-                title = "开源许可",
-                backdrop = backdrop,
-                navigationIcon = {
-                    GlassIconButton(onClick = onClose, backdrop = backdrop) {
-                        Icon(
-                            imageVector = MiuixIcons.ChevronBackward,
-                            contentDescription = "返回",
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                },
-            )
+            CompositionLocalProvider(
+                LocalTopAppBarBackdrop provides backdrop,
+                LocalTopAppBarTitleAlpha provides { barAlpha },
+                LocalBlurEnabled provides glass.useOs4,
+            ) {
+                AdaptiveTopAppBar(
+                    title = "开源许可",
+                    expandable = false,
+                    isContentScrolled = barAlpha > 0f,
+                    navigationIcon = { BackNavigationIcon(onClick = onClose) },
+                )
+            }
         }
     }
 
