@@ -189,7 +189,7 @@ class EggController {
 
 /** 音符盒图标：点一下按果冻曲线压扁，音乐响起后跟着节拍呼吸。 */
 @Composable
-fun NoteBlockMark(controller: EggController, size: Dp = 88.dp) {
+fun NoteBlockMark(controller: EggController, size: Dp = 88.dp, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val bitmap = remember { EggImages.load(context, "egg/note_block.png") }
@@ -201,7 +201,7 @@ fun NoteBlockMark(controller: EggController, size: Dp = 88.dp) {
         else -> 0f
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .onGloballyPositioned { controller.blockCenter = it.boundsInRoot().center }
             .pointerInput(Unit) {

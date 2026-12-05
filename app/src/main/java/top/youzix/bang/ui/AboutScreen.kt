@@ -215,28 +215,48 @@ fun AboutScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = statusBarTop + 80.dp)
-                        .graphicsLayer {
-                            alpha = 1f - scrollProgress
-                            scaleX = 1f - 0.04f * scrollProgress
-                            scaleY = 1f - 0.04f * scrollProgress
-                        },
+                        .padding(top = statusBarTop + 80.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    NoteBlockMark(egg, 88.dp)
+                    // 逐级消失：图标 → 名称 → 版本号，各自按不同区间淡出。
+                    val iconProgress = (scrollProgress / 0.45f).coerceIn(0f, 1f)
+                    val nameProgress = ((scrollProgress - 0.15f) / 0.55f).coerceIn(0f, 1f)
+                    val versionProgress = ((scrollProgress - 0.35f) / 0.6f).coerceIn(0f, 1f)
+
+                    NoteBlockMark(
+                        egg,
+                        88.dp,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = 1f - iconProgress
+                            val s = 1f - 0.08f * iconProgress
+                            scaleX = s
+                            scaleY = s
+                            translationY = -24.dp.toPx() * iconProgress
+                        },
+                    )
                     Text(
                         text = "一中帮",
                         fontSize = 35.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
-                        modifier = Modifier.padding(top = 12.dp),
+                        modifier = Modifier
+                            .padding(top = 12.dp)
+                            .graphicsLayer {
+                                alpha = 1f - nameProgress
+                                translationY = -18.dp.toPx() * nameProgress
+                            },
                     )
                     Text(
                         text = "v${BuildConfig.VERSION_NAME} · 邦邦咔邦",
                         fontSize = 14.sp,
                         color = colors.onSurfaceVariantSummary,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 5.dp),
+                        modifier = Modifier
+                            .padding(top = 5.dp)
+                            .graphicsLayer {
+                                alpha = 1f - versionProgress
+                                translationY = -12.dp.toPx() * versionProgress
+                            },
                     )
                 }
 
