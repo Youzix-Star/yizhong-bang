@@ -663,7 +663,7 @@ td{padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--outline) 30%
 </div>
 
 <div class="scrim" id="scrim"><div class="dlg">
-  <h3 id="dgtitle"></h3><p id="dgdesc"></p>
+  <h3 id="dgtitle"></h3><p id="dgdesc"></p><input id="dgin" style="display:none;width:100%;height:44px;border-radius:12px;border:1px solid var(--outline);background:var(--surface2);color:var(--fg);padding:0 14px;font:inherit;margin-bottom:18px;outline:0">
   <div class="row"><button class="btn ghost" id="dgno">取消</button><button class="btn filled" id="dgyes">确定</button></div>
 </div></div>
 <div id="toast"></div>
@@ -690,10 +690,15 @@ const fmtT=s=>s>=86400?Math.floor(s/86400)+" 天 "+Math.floor(s%86400/3600)+" �
 const dt=ts=>ts?new Date(ts*1000).toLocaleString("zh-CN",{hour12:false}):"—";
 const iso=t=>t?new Date(t).toLocaleString("zh-CN",{hour12:false}):"—";
 let toastTimer;const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2600)};
-const ask=(title,desc,danger)=>new Promise(res=>{const s=$("#scrim");$("#dgtitle").textContent=title;$("#dgdesc").textContent=desc;
+const ask=(title,desc,danger)=>new Promise(res=>{const s=$("#scrim");$("#dgin").style.display="none";$("#dgtitle").textContent=title;$("#dgdesc").textContent=desc;
  const y=$("#dgyes");y.textContent="确定";y.className="btn "+(danger?"danger":"filled");s.classList.add("show");
  $("#dgno").onclick=()=>{s.classList.remove("show");res(false)};
  y.onclick=()=>{s.classList.remove("show");res(true)}});
+const askInput=(title,desc,value)=>new Promise(res=>{const s=$("#scrim"),i=$("#dgin");
+ $("#dgtitle").textContent=title;$("#dgdesc").textContent=desc;i.style.display="block";i.value=value||"";
+ const y=$("#dgyes");y.textContent="保存";y.className="btn filled";s.classList.add("show");setTimeout(()=>i.focus(),90);
+ $("#dgno").onclick=()=>{s.classList.remove("show");i.style.display="none";res(null)};
+ y.onclick=()=>{const v=i.value.trim();s.classList.remove("show");i.style.display="none";res(v)}});
 const stat=(n,l,cls="",icon="")=>`<div class="card stat ${cls}"><div class="num">${n}</div><div class="lbl">${l}</div></div>`;
 const chip=(txt,cls)=>`<span class="chip ${cls}">${esc(txt)}</span>`;
 
@@ -746,8 +751,9 @@ async function rUsers(v){v.innerHTML=`<div class="field" style="margin-bottom:12
  const list=$("#ulist");let show=accs;
  const draw=()=>{$("#ucount").textContent=show.length+" 个账号";if(!show.length){list.innerHTML='<div class="empty">还没有人登录过</div>';return}
   list.innerHTML=show.map(a=>{const nick=nicks[a.qq]||"";
-   return `<div class="urow" data-qq="${esc(a.qq)}"><img src="https://q1.qlogo.cn/g?b=qq&nk=${esc(a.qq)}&s=100" onerror="this.style.visibility='hidden'">
-   <div class="m"><div class="n">${nick?esc(nick):('<span class="sub">未取到昵称</span>')} ${chip({pending:"待审核",active:"正常",banned:"已封禁"}[a.status]||a.status,{pending:"warn",active:"ok",banned:"bad"}[a.status]||"dim")}
+   const label=nick||a.note||"";
+   return `<div class="urow" data-qq="${esc(a.qq)}" data-note="${esc(a.note||"")}"><img src="https://q1.qlogo.cn/g?b=qq&nk=${esc(a.qq)}&s=100" onerror="this.style.visibility='hidden'">
+   <div class="m"><div class="n">${label?esc(label):'<span class="sub">未命名</span>'} ${nick?'<span class="chip dim">昵称</span>':(a.note?'<span class="chip dim">备注</span>':'')} ${chip({pending:"待审核",active:"正常",banned:"已封禁"}[a.status]||a.status,{pending:"warn",active:"ok",banned:"bad"}[a.status]||"dim")}
    ${a.role==="admin"?chip("管理员","pri"):''}${chip(a.scope==="self"?"只看自己"+(a.student_no?" · "+esc(a.student_no):" · 未绑考号"):"看全年级",a.scope==="self"?"pri":"dim")}</div>
    <div class="qq">QQ ${esc(a.qq)}${a.student_name?' · 学生 '+esc(a.student_name):""}</div>
    <div class="meta">设备 ${a.devices} 台 · 注册 ${dt(a.created_at)} · 最近 ${a.last_seen?dt(a.last_seen):"—"}</div>
@@ -757,14 +763,19 @@ async function rUsers(v){v.innerHTML=`<div class="field" style="margin-bottom:12
     ${a.status!=="banned"?`<button class="btn sm outline" data-act="ban">封禁</button>`:`<button class="btn sm filled" data-act="activate">解封</button>`}
     <button class="btn sm ghost" data-act="${a.scope==="self"?"scope_all":"scope_self"}">${a.scope==="self"?"改为看全年级":"改为只看自己"}</button>
     <button class="btn sm ghost" data-act="${a.role==="admin"?"unadmin":"admin"}">${a.role==="admin"?"取消管理员":"设为管理员"}</button>
-    <button class="btn sm ghost" data-act="kick">注销设备</button></div></div></div>`}).join("");
+    <button class="btn sm ghost" data-act="kick">注销设备</button>
+    <button class="btn sm ghost" data-notebtn>备注</button></div></div></div>`}).join("");
   list.querySelectorAll("[data-act]").forEach(b=>b.onclick=async()=>{const qq=b.closest(".urow").dataset.qq;
    try{await api("/admin/api/account",{qq,action:b.dataset.act});toast("已操作");rUsers(v)}catch(e){toast(e.message)}});
+  list.querySelectorAll("[data-notebtn]").forEach(b=>b.onclick=async()=>{const row=b.closest(".urow");
+   const v=await askInput("设置备注","给这个账号起个名字方便识别（40字内，留空清除）",row.dataset.note);
+   if(v===null)return;
+   try{await api("/admin/api/account",{qq:row.dataset.qq,action:"note",text:v});toast("备注已保存");rUsers(v)}catch(e){toast(e.message)}});
   list.querySelectorAll("[data-bind]").forEach(b=>b.onclick=async()=>{const row=b.closest(".urow");const qq=row.dataset.qq;
    try{const j=await api("/admin/api/account",{qq,action:"bind",q:row.querySelector("[data-bindq]").value.trim()});toast("已绑定 "+j.name);setTimeout(()=>rUsers(v),500)}catch(e){row.querySelector("[data-bindres]").textContent=e.message}})};
  draw();
  $("#usearch").oninput=e=>{const q=e.target.value.trim().toLowerCase();
-  show=q?accs.filter(a=>(a.qq+(nicks[a.qq]||"")+(a.student_name||"")+(a.student_no||"")).toLowerCase().includes(q)):accs;draw()};
+  show=q?accs.filter(a=>(a.qq+(nicks[a.qq]||"")+(a.note||"")+(a.student_name||"")+(a.student_no||"")).toLowerCase().includes(q)):accs;draw()};
  $("#newqq").onkeydown=async e=>{if(e.key!=="Enter")return;const qq=e.target.value.trim();if(!qq)return;
   try{await api("/admin/api/account",{qq,action:"activate"});toast("已添加并激活");rUsers(v)}catch(err){$("#newmsg").textContent=err.message}}}
 
@@ -825,7 +836,7 @@ async function rAudit(v){const rows=await api("/admin/api/audit");
  const name={login:"登录",register:"注册",logout:"退出",sheet:"查看成绩单",image:"查看答卷图",login_denied:"登录被拒",
   admin_activate:"管理·激活",admin_ban:"管理·封禁",admin_scope_all:"管理·改全年级",admin_scope_self:"管理·改只看自己",
   admin_admin:"管理·设管理员",admin_unadmin:"管理·取消管理员",admin_kick:"管理·注销设备",admin_bind:"管理·绑定学生",
-  admin_update_check:"管理·检查更新",admin_update_timer_on:"管理·开启守护",admin_update_timer_off:"管理·暂停守护",admin_restart:"管理·重启服务"};
+  admin_note:"管理·改备注",admin_update_check:"管理·检查更新",admin_update_timer_on:"管理·开启守护",admin_update_timer_off:"管理·暂停守护",admin_restart:"管理·重启服务"};
  v.innerHTML=`<div class="card"><h2>${I.audit}最近操作<span class="sp"></span><button class="btn sm tonal" onclick="render()">刷新</button></h2>
   ${rows.length?`<div class="tblwrap"><table><thead><tr><th>时间</th><th>QQ</th><th>动作</th><th>对象</th><th>IP</th></tr></thead><tbody>
   ${rows.map(x=>`<tr><td>${dt(x.at)}</td><td>${esc(x.qq||"—")}</td><td>${esc(name[x.action]||x.action)}</td><td>${esc(x.target||"")}</td><td class="mono">${esc(x.ip||"")}</td></tr>`).join("")}</tbody></table></div>`:'<div class="empty">暂无记录</div>'}</div>`}
@@ -1091,6 +1102,7 @@ class H(BaseHTTPRequestHandler):
             elif action == "admin": DB.x("UPDATE accounts SET role='admin', status='active' WHERE id=?", acc["id"])
             elif action == "unadmin": DB.x("UPDATE accounts SET role='user' WHERE id=?", acc["id"])
             elif action == "kick": DB.x("UPDATE devices SET revoked=1 WHERE account_id=?", acc["id"])
+            elif action == "note": DB.x("UPDATE accounts SET note=? WHERE id=?", str(p.get("text", ""))[:40], acc["id"])
             elif action == "bind":
                 q = str(p.get("q", "")).strip()
                 hit = DATA.find_student(q)
