@@ -32,6 +32,33 @@ AVATAR = "https://q.qlogo.cn/headimg_dl?dst_uin={qq}&spec=640&img_type=jpg"
 MAX_BODY_BYTES = 64 * 1024
 MAX_PREFS_BYTES = 4096
 ALLOWED_PREFS = {"theme", "dynamic_color", "amoled"}
+SITE_ROOT = os.environ.get("YZ_SITE_ROOT", "").strip()
+PUBLIC_SITE_FILES = {
+    "/": "index.html",
+    "/index.html": "index.html",
+    "/styles.css": "styles.css",
+    "/app.js": "app.js",
+    "/assets/icon.png": "assets/icon.png",
+    "/assets/fonts/noto-sans-sc.woff2": "assets/fonts/noto-sans-sc.woff2",
+    "/assets/fonts/OFL.txt": "assets/fonts/OFL.txt",
+}
+PUBLIC_SITE_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".png": "image/png",
+    ".woff2": "font/woff2",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+
+def public_site_file(path):
+    """只公开白名单中的官网文件，不开放目录浏览或任何成绩档案。"""
+    relative = PUBLIC_SITE_FILES.get(path)
+    if not SITE_ROOT or not relative:
+        return None
+    path = pathlib.Path(SITE_ROOT) / relative
+    return path if path.is_file() else None
 
 
 # ───────────────────────── 归档数据 ─────────────────────────
@@ -40,56 +67,155 @@ def safe_name(n):
     return n[:12] or "无名"
 
 
-class Data:
-    def __init__(self):
-        self.lock = threading.Lock(); self.reload()
+def archive_specs():
+    """主目录保持原配置；其他考试用 JSON 数组追加，互不改写原始档案。"""
+    specs = [{
+        "root": ROOT,
+        "grade_code": GRADE_CODE,
+        "grade_name": GRADE_NAME,
+        "exam_code": EXAM_CODE,
+        "exam_name": EXAM_NAME,
+    }]
+    raw = os.environ.get("YZ_EXTRA_ARCHIVES", "").strip()
+    if not raw:
+        return specs
+    configured = json.loads(raw)
+    if not isinstance(configured, list):
+        raise ValueError("YZ_EXTRA_ARCHIVES 必须是 JSON 数组")
+    for item in configured:
+        if not isinstance(item, dict):
+            raise ValueError("YZ_EXTRA_ARCHIVES 的每一项必须是对象")
+        specs.append({
+            "root": pathlib.Path(item["root"]),
+            "grade_code": str(item["grade_code"]),
+            "grade_name": str(item["grade_name"]),
+            "exam_code": str(item["exam_code"]),
+            "exam_name": str(item["exam_name"]),
+        })
+    return specs
 
-    def reload(self):
-        with self.lock:
-            m = json.load(open(ROOT / "manifest.json", encoding="utf-8"))
-            self.classes = [(c["代码"] or c["班级"], c["班级"]) for c in m["班级"]]
-            students = json.load(open(ROOT / "scores.json", encoding="utf-8"))["学生"]
-            self.by_no, self.by_name, self.no_of = {}, {}, {}
-            for s in students:
-                self.by_no[str(s["考号"])] = (s["班级"], s["姓名"])
-                self.by_name.setdefault(s["姓名"], []).append((s["班级"], s["姓名"]))
-                self.no_of[(s["班级"], s["姓名"])] = str(s["考号"])
-            self.student_of = {}
-            ip = ROOT / "sheets_index.json"
-            if ip.exists():
-                for r in json.load(open(ip, encoding="utf-8"))["记录"]:
-                    self.student_of[r["studentCode"]] = (r["班级"], r["姓名"])
-            self.code_of = {v: k for k, v in self.student_of.items()}
-            self.sheets = ROOT / "试卷"
-            self.raw = ROOT / "raw"
-            self._raw_cache = {}
+
+class Archive:
+    """一场考试的一份只读归档，学生索引和答题卡索引均按场隔离。"""
+
+    def __init__(self, root, grade_code, grade_name, exam_code, exam_name):
+        self.root = pathlib.Path(root)
+        self.grade_code = grade_code
+        self.grade_name = grade_name
+        self.exam_code = exam_code
+        self.exam_name = exam_name
+        with open(self.root / "manifest.json", encoding="utf-8") as f:
+            manifest = json.load(f)
+        self.classes = [(c["代码"] or c["班级"], c["班级"]) for c in manifest["班级"]]
+        with open(self.root / "scores.json", encoding="utf-8") as f:
+            self.students = json.load(f)["学生"]
+        self.by_no, self.by_name, self.no_of = {}, {}, {}
+        for student in self.students:
+            hit = (student["班级"], student["姓名"])
+            self.by_no[str(student["考号"])] = hit
+            self.by_name.setdefault(student["姓名"], []).append(hit)
+            self.no_of[hit] = str(student["考号"])
+        self.student_of = {}
+        index_path = self.root / "sheets_index.json"
+        if index_path.exists():
+            with open(index_path, encoding="utf-8") as f:
+                for record in json.load(f)["记录"]:
+                    self.student_of[record["studentCode"]] = (record["班级"], record["姓名"])
+        self.code_of = {value: key for key, value in self.student_of.items()}
+        self.sheets = self.root / "试卷"
+        self.raw = self.root / "raw"
 
     def class_label(self, code):
-        for c, n in self.classes:
-            if c == code or n == code: return n
+        for value, name in self.classes:
+            if value == code or name == code:
+                return name
         return None
 
     def class_html(self, label, only_no=None):
-        f = self.raw / f"{label}.html"
-        if not f.exists(): return None
-        html = f.read_text(encoding="utf-8")
-        if not only_no: return html
-        # 只看自己：第 0 个表是搜索表单，其余每生一表；按位次行的考号格定位
+        path = self.raw / f"{label}.html"
+        if not path.exists():
+            return None
+        html = path.read_text(encoding="utf-8")
+        if not only_no:
+            return html
+        # 第 0 个表是搜索表单，其余每生一表；按位次行的考号格定位。
         tables = list(re.finditer(r"<table\b[^>]*>[\s\S]*?</table>", html, re.I))
-        if len(tables) < 2: return html
+        if len(tables) < 2:
+            return None
         keep = [tables[0]]
-        for t in tables[1:]:
-            if re.search(r">\s*%s\s*<" % re.escape(only_no), t.group(0)):
-                keep.append(t); break
-        if len(keep) == 1: return None
+        for table in tables[1:]:
+            if re.search(r">\s*%s\s*<" % re.escape(only_no), table.group(0)):
+                keep.append(table)
+                break
+        if len(keep) == 1:
+            return None
         return html[:tables[0].start()] + "".join(t.group(0) for t in keep) + html[keep[-1].end():]
 
     def sheet_path(self, student_code, subject, page):
         hit = self.student_of.get(student_code)
-        if not hit: return None
-        cls, name = hit
-        p = self.sheets / cls / f"{safe_name(name)}_{student_code[:8]}" / f"{subject}_第{page}面.jpg"
-        return p if p.exists() and p.stat().st_size > 1000 else None
+        if not hit:
+            return None
+        clazz, name = hit
+        path = self.sheets / clazz / f"{safe_name(name)}_{student_code[:8]}" / f"{subject}_第{page}面.jpg"
+        return path if path.exists() and path.stat().st_size > 1000 else None
+
+
+class Data:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.reload()
+
+    def reload(self):
+        with self.lock:
+            self.archives = [Archive(**spec) for spec in archive_specs()]
+            identities = [(a.grade_code, a.exam_code) for a in self.archives]
+            if len(identities) != len(set(identities)):
+                raise ValueError("归档的年级代码和考试代码组合不能重复")
+            self.by_no, self.by_name, self.no_of = {}, {}, {}
+            self.student_of, self.code_of = {}, {}
+            self.student_count = 0
+            for archive in self.archives:
+                self.student_count += len(archive.students)
+                for number, (clazz, name) in archive.by_no.items():
+                    reference = (archive, clazz, name)
+                    self.by_no.setdefault(number, reference)
+                    self.by_name.setdefault(name, []).append(reference)
+                    self.no_of[reference] = number
+                for code, (clazz, name) in archive.student_of.items():
+                    reference = (archive, clazz, name)
+                    self.student_of[code] = reference
+                    self.code_of[reference] = code
+
+    def get_archive(self, grade_code="", exam_code=""):
+        for archive in self.archives:
+            if grade_code and archive.grade_code != grade_code:
+                continue
+            if exam_code and archive.exam_code != exam_code:
+                continue
+            return archive
+        return None
+
+    def visible_archives(self, scope=None, student_no=""):
+        if scope != "self":
+            return self.archives
+        return [archive for archive in self.archives if student_no in archive.by_no]
+
+    def find_student(self, query, grade_code=""):
+        if not query:
+            return None
+        for archive in self.archives:
+            if grade_code and archive.grade_code != grade_code:
+                continue
+            hit = archive.by_no.get(query) or (archive.by_name.get(query, [None])[0])
+            if hit:
+                return (archive, hit[0], hit[1])
+        return None
+
+    def sheet_path(self, student_code, subject, page):
+        reference = self.student_of.get(student_code)
+        if not reference:
+            return None
+        return reference[0].sheet_path(student_code, subject, page)
 
 
 DATA = Data()
@@ -192,25 +318,44 @@ def allow_request(key, limit=12, window=60):
 
 # ───────────────────────── HTML 片段 ─────────────────────────
 def page_select(sel=None, scope=None, student_no=""):
+    """按当前年级和考试生成下拉框；切换后只暴露这一场考试的班级。"""
     sel = sel or {}
-    classes = DATA.classes
-    cls_sel = sel.get("ddlClass", "")
-    if scope == "self":
-        hit = DATA.by_no.get(student_no)
-        classes = [(c, n) for c, n in classes if hit and n == hit[0]] or classes[:1]
-        cls_sel = classes[0][0]
-    opts = "".join(
-        f'<option value="{c}"{" selected" if (c == cls_sel or n == cls_sel) or (not cls_sel and i == 0) else ""}>{n}</option>'
-        for i, (c, n) in enumerate(classes)
-    )
+    archives = DATA.visible_archives(scope, student_no)
+    grades = []
+    for archive in archives:
+        item = (archive.grade_code, archive.grade_name)
+        if item not in grades:
+            grades.append(item)
+    requested_grade = sel.get("GradeList", "")
+    grade_code = requested_grade if any(code == requested_grade for code, _ in grades) else (grades[0][0] if grades else "")
+    candidates = [archive for archive in archives if archive.grade_code == grade_code]
+    requested_exam = sel.get("ddlTestType", "")
+    archive = next((a for a in candidates if a.exam_code == requested_exam), candidates[0] if candidates else None)
+
+    classes = archive.classes if archive else []
+    if archive and scope == "self":
+        hit = archive.by_no.get(student_no)
+        classes = [(code, name) for code, name in classes if hit and name == hit[0]]
+    requested_class = sel.get("ddlClass", "")
+    class_code = next((code for code, name in classes if requested_class in (code, name)), classes[0][0] if classes else "")
+
+    def options(items, selected):
+        return "".join(
+            f'<option value="{http_escape(value)}"{" selected" if value == selected else ""}>{http_escape(label)}</option>'
+            for value, label in items
+        )
+
+    grade_opts = options(grades, grade_code)
+    exam_opts = options([(a.exam_code, a.exam_name) for a in candidates], archive.exam_code if archive else "")
+    class_opts = options(classes, class_code)
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>城固一中 成绩综合分析系统 - 本地数据源</title></head><body>
 <form method="post" action="StudentScoreNotice.aspx" id="form1">
 <input type="hidden" name="__VIEWSTATE" value="local" /><input type="hidden" name="__EVENTVALIDATION" value="" />
 <input type="text" name="txtStuCode" value="" /><input type="text" name="hiddenUserID" value="local" />
 学校：<select name="ddlSchool" id="ddlSchool"><option value="4360012151">城固一中</option></select>
-年级：<select name="GradeList" id="GradeList"><option value="{GRADE_CODE}" selected>{GRADE_NAME}</option></select>
-考试：<select name="ddlTestType" id="ddlTestType"><option value="{EXAM_CODE}" selected>{EXAM_NAME}</option></select>
-班级：<select name="ddlClass" id="ddlClass">{opts}</select>
+年级：<select name="GradeList" id="GradeList">{grade_opts}</select>
+考试：<select name="ddlTestType" id="ddlTestType">{exam_opts}</select>
+班级：<select name="ddlClass" id="ddlClass">{class_opts}</select>
 <input type="submit" name="btnSearch" value="查询" /><input type="submit" name="btnExport" value="导出Excel" />
 </form></body></html>"""
 
@@ -236,7 +381,7 @@ input{width:100%}form.inline{display:flex;gap:8px;align-items:center}form.inline
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;border-top:1px solid var(--line);text-align:left;vertical-align:top;word-break:break-all}
 .hint{color:var(--sub);font-size:12px;margin-top:6px}.sec{font-size:13px;color:var(--sub);margin:18px 4px -6px}
 </style></head><body><div class="wrap">
-<h1>一中帮 · 本地数据源管理</h1><div class="sub">城固一中 高一期中 · 1496 人 · 账号 / 设备 / 审计</div>
+<h1>一中帮 · 本地数据源管理</h1><div class="sub">城固一中 多年级成绩归档 · 账号 / 设备 / 审计</div>
 <div id="app"><div class="card">加载中…</div></div>
 </div>
 <script>
@@ -354,8 +499,13 @@ class H(BaseHTTPRequestHandler):
 
     def _route(self, p):
         path = urllib.parse.urlsplit(self.path).path
+        if self.command == "GET":
+            site_file = public_site_file(path)
+            if site_file:
+                content_type = PUBLIC_SITE_TYPES.get(site_file.suffix, "application/octet-stream")
+                return self._send(200, site_file.read_bytes(), content_type)
         if path == "/health":
-            return self._send(200, {"ok": True, "classes": len(DATA.classes), "students": len(DATA.by_no)})
+            return self._send(200, {"ok": True, "classes": sum(len(a.classes) for a in DATA.archives), "students": DATA.student_count})
         # ── 账号 API ──
         if path == "/api/auth/login": return self._login(p)
         if path == "/api/auth/logout": return self._logout(p)
@@ -370,31 +520,42 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><a href="/SSQ/ScoreSearch/StudentScoreNotice.aspx">成绩查询</a></body></html>', extra={"Set-Cookie": "sy=2026; path=/, tr=1; path=/"})
         if path == "/SSQ/ScoreSearch/StudentScoreNotice.aspx":
             if "btnExport" in p:
-                label = DATA.class_label(p.get("ddlClass", "")) or (DATA.by_no.get(student_no, ("", ""))[0] if scope == "self" else None)
-                html = DATA.class_html(label, student_no if scope == "self" else None) if label else None
+                archive = DATA.get_archive(p.get("GradeList", ""), p.get("ddlTestType", ""))
+                label = archive.class_label(p.get("ddlClass", "")) if archive else None
+                if archive and scope == "self":
+                    hit = archive.by_no.get(student_no)
+                    label = hit[0] if hit and (label is None or label == hit[0]) else None
+                html = archive.class_html(label, student_no if scope == "self" else None) if archive and label else None
                 if html:
-                    DB.audit(acc, "sheet", label + ("(self)" if scope == "self" else ""), self.client_address[0]); return self._send(200, html)
+                    target = f"{archive.grade_name}/{archive.exam_name}/{label}" + ("(self)" if scope == "self" else "")
+                    DB.audit(acc, "sheet", target, self.client_address[0]); return self._send(200, html)
                 return self._send(404, "<html><body>没有这个班的成绩单</body></html>")
             return self._send(200, page_select(p, scope if acc["id"] else None, student_no))
         if path == "/TPTQ/teacher/SeletedAnswerSheet.aspx":
             return self._send(200, '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>学生答卷查询（本地数据源）</body></html>')
         if path == "/TPTQ/Handler/StudentPinyinHandler.ashx":
-            q = (p.get("q") or "").strip(); code = None
+            q = (p.get("q") or "").strip()
+            grade_code = p.get("gradeCode", "")
+            reference = None
             if scope == "self":
-                hit = DATA.by_no.get(student_no)
-                if hit and (q == student_no or q == hit[1]): code = DATA.code_of.get(hit)
+                for archive in DATA.visible_archives(scope, student_no):
+                    if grade_code and archive.grade_code != grade_code:
+                        continue
+                    hit = archive.by_no.get(student_no)
+                    if hit and q in (student_no, hit[1]):
+                        reference = (archive, hit[0], hit[1])
+                        break
             elif q:
-                hit = DATA.by_no.get(q) or (DATA.by_name.get(q, [None])[0])
-                if hit is None:
-                    for no, v in DATA.by_no.items():
-                        if q == no or q in v: hit = v; break
-                code = DATA.code_of.get(hit) if hit else None
+                reference = DATA.find_student(q, grade_code)
+            code = reference[0].code_of.get((reference[1], reference[2])) if reference else None
             return self._send(200, [{"SchoolNumber": code}] if code else [])
         if path == "/TPTQ/ShowImage.aspx":
             code, sc, subject = p.get("testImageCode", ""), p.get("studentCode", ""), p.get("CouseText", "")
+            reference = DATA.student_of.get(sc)
             if scope == "self":
-                mine = DATA.code_of.get(DATA.by_no.get(student_no))
-                if not mine or sc != mine: return self._send(403, "<html><body>forbidden</body></html>")
+                own = reference[0].by_no.get(student_no) if reference else None
+                if not own or (reference[1], reference[2]) != own:
+                    return self._send(403, "<html><body>forbidden</body></html>")
             try: page = int(code[-2:])
             except ValueError: page = 1
             f = DATA.sheet_path(sc, subject, page)
@@ -493,7 +654,10 @@ class H(BaseHTTPRequestHandler):
             rows = DB.q("""SELECT a.*, (SELECT COUNT(*) FROM devices d WHERE d.account_id=a.id AND d.revoked=0) AS devices FROM accounts a ORDER BY created_at DESC""")
             out = []
             for r in rows:
-                d = dict(r); d["student_name"] = DATA.by_no.get(d.get("student_no") or "", ("", ""))[1]; out.append(d)
+                d = dict(r)
+                reference = DATA.by_no.get(d.get("student_no") or "")
+                d["student_name"] = reference[2] if reference else ""
+                out.append(d)
             return self._send(200, out)
         if path == "/admin/api/audit":
             return self._send(200, [dict(r) for r in DB.q("SELECT * FROM audit ORDER BY id DESC LIMIT 200")])
@@ -516,11 +680,11 @@ class H(BaseHTTPRequestHandler):
             elif action == "kick": DB.x("UPDATE devices SET revoked=1 WHERE account_id=?", acc["id"])
             elif action == "bind":
                 q = str(p.get("q", "")).strip()
-                hit = DATA.by_no.get(q) or (DATA.by_name.get(q, [None])[0])
+                hit = DATA.find_student(q)
                 if not hit: return self._send(404, {"error": "没找到这个学生（输考号或姓名）"})
                 no = DATA.no_of.get(hit)
-                DB.x("UPDATE accounts SET scope='self', student_no=?, note=? WHERE id=?", no, hit[1], acc["id"])
-                DB.audit(acc, "admin_bind", f"{hit[1]} {no}", self.client_address[0]); return self._send(200, {"ok": True, "name": hit[1], "no": no})
+                DB.x("UPDATE accounts SET scope='self', student_no=?, note=? WHERE id=?", no, hit[2], acc["id"])
+                DB.audit(acc, "admin_bind", f"{hit[0].grade_name}/{hit[2]} {no}", self.client_address[0]); return self._send(200, {"ok": True, "name": hit[2], "no": no})
             else: return self._send(400, {"error": "unknown action"})
             DB.audit(acc, "admin_" + action, "", self.client_address[0]); return self._send(200, {"ok": True})
         return self._send(404, {"error": "not found"})
