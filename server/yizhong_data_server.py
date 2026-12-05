@@ -14,7 +14,7 @@ GAS 形状接口（供 App 原解析逻辑复用）：
   /TPTQ/ShowImage.aspx                      -> JPEG
 管理页：/admin/  （管理员口令登录，Cookie 会话）
 """
-import hashlib, json, os, pathlib, re, secrets, sqlite3, sys, threading, time, urllib.parse, http.cookies
+import hashlib, json, os, pathlib, re, secrets, shutil, sqlite3, subprocess, sys, threading, time, urllib.parse, urllib.request, http.cookies
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -363,72 +363,485 @@ def page_select(sel=None, scope=None, student_no=""):
 def http_escape(s): return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-ADMIN_HTML = r"""<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>一中帮 · 本地数据源管理</title>
+# ───────────────────────── 管理后台扩展：运维数据 ─────────────────────────
+START_TS = time.time()
+_QQ_LOCK = threading.Lock()
+_QQ_CACHE = {}                     # qq -> (nickname, cached_ts)
+_QQ_TTL = 7 * 86400
+_REL_LOCK = threading.Lock()
+_REL_CACHE = {"ts": 0, "data": []}
+_UP_LOCK = threading.Lock()
+_UP_CACHE = {"ts": 0, "sha": "", "date": ""}
+
+
+def qq_nicknames(qqs):
+    """批量取 QQ 昵称（QQ 空间公开接口，GBK 编码），带进程内缓存，失败静默。"""
+    need = [q for q in qqs if q and (q not in _QQ_CACHE or now() - _QQ_CACHE[q][1] > _QQ_TTL)]
+    if need:
+        with _QQ_LOCK:
+            try:
+                url = "https://r.qzone.qq.com/fcg-bin/cgi_get_portrait.fcg?uins=" + ",".join(need[:60])
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://user.qzone.qq.com/"})
+                raw = urllib.request.urlopen(req, timeout=6).read().decode("gbk", "replace")
+                for m in re.finditer(r'"(\d{5,12})":\["[^"]*","([^"]*)"', raw):
+                    _QQ_CACHE[m.group(1)] = (m.group(2), now())
+            except Exception:
+                pass
+            for q in need:
+                _QQ_CACHE.setdefault(q, ("", now()))
+    return {q: _QQ_CACHE.get(q, ("", 0))[0] for q in qqs if q}
+
+
+def github_releases():
+    """GitHub 发行版（带 5 分钟缓存）：给后台展示最新版本与 APK 包。"""
+    with _REL_LOCK:
+        if now() - _REL_CACHE["ts"] < 300 and _REL_CACHE["data"]:
+            return _REL_CACHE["data"]
+    try:
+        req = urllib.request.Request(
+            "https://api.github.com/repos/Youzix-Star/yizhong-bang/releases?per_page=8",
+            headers={"User-Agent": "yizhong-admin", "Accept": "application/vnd.github+json"})
+        rows = json.load(urllib.request.urlopen(req, timeout=8))
+        out = []
+        for r in rows:
+            apk = next((a for a in r.get("assets", []) if a["name"].lower().endswith(".apk")), None)
+            out.append({
+                "tag": (r.get("tag_name") or "").lstrip("v"), "name": r.get("name") or r.get("tag_name"),
+                "published_at": r.get("published_at"), "notes": (r.get("body") or "")[:400], "url": r.get("html_url"),
+                "apk": {"name": apk["name"], "size": apk["size"], "downloads": apk["download_count"],
+                        "url": apk["browser_download_url"]} if apk else None,
+            })
+        _REL_CACHE.update(ts=now(), data=out)
+    except Exception:
+        pass
+    return _REL_CACHE["data"]
+
+
+def repo_server_commit():
+    """仓库里 server/yizhong_data_server.py 的最新提交（1 分钟缓存）。"""
+    with _UP_LOCK:
+        if now() - _UP_CACHE["ts"] < 60:
+            return _UP_CACHE["sha"], _UP_CACHE["date"]
+        try:
+            req = urllib.request.Request(
+                "https://api.github.com/repos/Youzix-Star/yizhong-bang/commits?path=server/yizhong_data_server.py&per_page=1",
+                headers={"User-Agent": "yizhong-admin"})
+            c = json.load(urllib.request.urlopen(req, timeout=8))[0]
+            _UP_CACHE.update(ts=now(), sha=c["sha"], date=c["commit"]["committer"]["date"])
+        except Exception:
+            pass
+        return _UP_CACHE["sha"], _UP_CACHE["date"]
+
+
+def run_priv(*cmd, timeout=25):
+    """以 sudo 跑白名单内的系统命令（依赖 /etc/sudoers.d/yizhong-admin）。"""
+    try:
+        r = subprocess.run(["sudo", "-n"] + list(cmd), capture_output=True, text=True, timeout=timeout)
+        return r.returncode == 0, (r.stdout or r.stderr).strip()
+    except Exception as exc:
+        return False, str(exc)
+
+
+def _sys(args):
+    """跑只读系统命令取输出，环境不具备（无 systemctl 等）时静默返回空。"""
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=6).stdout.strip()
+    except Exception:
+        return ""
+
+
+def _read_text(name):
+    try:
+        return pathlib.Path("/opt/score-data", name).read_text(errors="replace").strip()
+    except Exception:
+        return ""
+
+
+def read_update_status():
+    """自动更新守护的全量状态（只读，不含敏感值）。"""
+    sha, date = repo_server_commit()
+    baseline, baseline_time = _read_text(".auto_update_state"), _read_text(".auto_update_time")
+    reconciled = "RECONCILED=yes" in _read_text("auto_update.env")
+    timer = _sys(["systemctl", "is-active", "yizhong-update.timer"])
+    log = [l for l in _read_text("auto_update.log").splitlines() if l.strip()][-15:]
+    try:
+        st = pathlib.Path("/opt/score-data/yizhong_data_server.py").stat()
+        deployed = {"size": st.st_size, "mtime": int(st.st_mtime)}
+    except Exception:
+        deployed = None
+    return {"timer": timer, "reconciled": reconciled,
+            "baseline": {"sha": baseline[:12], "time": baseline_time},
+            "repo": {"sha": (sha or "")[:12], "time": date},
+            "pending": bool(sha and baseline and sha != baseline),
+            "deployed": deployed, "log": log}
+
+
+def list_backups():
+    """部署备份目录清单（新→旧，前 30 条）。"""
+    root = pathlib.Path("/opt/score-data/backups")
+    out = []
+    try:
+        for p in sorted(root.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True)[:30]:
+            st = p.stat()
+            size = st.st_size if p.is_file() else sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+            out.append({"name": p.name, "dir": p.is_dir(), "size": size, "mtime": int(st.st_mtime)})
+    except Exception:
+        pass
+    return out
+
+
+def server_info():
+    """服务器与服务健康数据。"""
+    up = int(time.time() - START_TS)
+    try:
+        disk = shutil.disk_usage("/opt/score-data"); disk_total, disk_free = disk.total, disk.free
+    except Exception:
+        disk_total = disk_free = 0
+    mem_total = mem_avail = 0
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemTotal:"): mem_total = int(line.split()[1]) * 1024
+                elif line.startswith("MemAvailable:"): mem_avail = int(line.split()[1]) * 1024
+    except Exception:
+        pass
+    try:
+        load1 = round(os.getloadavg()[0], 2)
+    except Exception:
+        load1 = 0
+    svc = _sys(["systemctl", "is-active", "yizhong-data"])
+    return {"uptime": up, "load": load1, "disk_total": disk_total, "disk_free": disk_free,
+            "mem_total": mem_total, "mem_avail": mem_avail, "service": svc,
+            "archives": [{"grade": a.grade_name, "exam": a.exam_name, "students": len(a.students), "classes": len(a.classes)} for a in DATA.archives]}
+
+
+
+
+ADMIN_HTML = r"""<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>一中帮 · 管理后台</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--fg:#1b1d21;--sub:#7a7f87;--pri:#3482ff;--ok:#2bb673;--warn:#e6a23c;--bad:#e5484d;--line:#eceef1}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1113;--card:#181a1e;--fg:#e8eaed;--sub:#9aa0a6;--line:#26292e}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,"PingFang SC","MiSans","HarmonyOS Sans",Segoe UI,Roboto,sans-serif}
-.wrap{max-width:760px;margin:0 auto;padding:16px 14px 60px}h1{font-size:20px;margin:8px 0 2px}.sub{color:var(--sub);font-size:13px}
-.card{background:var(--card);border-radius:18px;padding:14px 16px;margin-top:14px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
-.row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}
-.row img{width:42px;height:42px;border-radius:50%;background:var(--line);flex:none}.row .m{flex:1;min-width:0}.row .m b{font-weight:600}.row .m small{display:block;color:var(--sub);font-size:12px;word-break:break-all}
-.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;margin-left:6px;vertical-align:1px}.t-pending{background:rgba(230,162,60,.15);color:var(--warn)}.t-active{background:rgba(43,182,115,.15);color:var(--ok)}.t-banned{background:rgba(229,72,77,.15);color:var(--bad)}.t-admin{background:rgba(52,130,255,.15);color:var(--pri)}.t-self{background:rgba(52,130,255,.12);color:var(--pri)}
-button,select,input[type=password],input[type=text],input[type=search]{font:inherit;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:12px;padding:7px 12px}
-button{cursor:pointer;background:var(--pri);color:#fff;border:0}button.ghost{background:transparent;color:var(--pri);border:1px solid var(--pri)}button.danger{background:var(--bad)}button.small{padding:4px 10px;font-size:13px}
-input{width:100%}form.inline{display:flex;gap:8px;align-items:center}form.inline input{flex:1}
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.actions form{display:flex;gap:6px;align-items:center}
-table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;border-top:1px solid var(--line);text-align:left;vertical-align:top;word-break:break-all}
-.hint{color:var(--sub);font-size:12px;margin-top:6px}.sec{font-size:13px;color:var(--sub);margin:18px 4px -6px}
-</style></head><body><div class="wrap">
-<h1>一中帮 · 本地数据源管理</h1><div class="sub">城固一中 多年级成绩归档 · 账号 / 设备 / 审计</div>
-<div id="app"><div class="card">加载中…</div></div>
-</div>
-<script>
-const $=(h)=>{const d=document.createElement('div');d.innerHTML=h;return d.firstElementChild};
-async function api(p,o){const r=await fetch(p,{method:o?'POST':'GET',headers:{'Content-Type':'application/json'},body:o?JSON.stringify(o):undefined});if(r.status===401){showLogin();throw new Error('unauthorized')}const j=await r.json().catch(()=>({}));if(!r.ok||j.error)throw new Error(j.error||('HTTP '+r.status));return j}
-function showLogin(){const c=$(`<div class="card"><b>管理员登录</b><form class="inline" style="margin-top:10px"><input type="password" id="pw" placeholder="管理口令"><button>进入</button></form><div class="hint" id="msg"></div></div>`);c.querySelector('form').onsubmit=async(e)=>{e.preventDefault();try{await api('/admin/api/login',{pw:c.querySelector('#pw').value});render()}catch(err){c.querySelector('#msg').textContent='口令不对'}return false};document.getElementById('app').replaceChildren(c)}
-async function render(){
- let accs,audit,stats;
- try{[accs,audit,stats]=await Promise.all([api('/admin/api/accounts'),api('/admin/api/audit'),api('/admin/api/stats')])}catch(e){return}
- const app=document.getElementById('app');app.replaceChildren();
- app.appendChild($(`<div class="card"><b>总览</b><div class="hint">账号 ${stats.accounts} · 待审核 ${stats.pending} · 设备 ${stats.devices} · 已封 ${stats.banned} · 今日请求 ${stats.today}</div>
-   <form class="inline" id="mk" style="margin-top:10px"><input type="text" id="qq" placeholder="直接添加 QQ 号（跳过审核，可选）" inputmode="numeric"><button>添加并激活</button></form><div class="hint" id="mkmsg"></div></div>`));
- app.querySelector('#mk').onsubmit=async(e)=>{e.preventDefault();const q=app.querySelector('#qq').value.trim();try{await api('/admin/api/account',{qq:q,action:'activate'});render()}catch(err){app.querySelector('#mkmsg').textContent=err.message}return false};
- app.appendChild($(`<div class="sec">账号（点“通过”后对方刷新即可用）</div>`));
- const list=$('<div class="card"></div>');
- if(!accs.length)list.appendChild($('<div class="hint">还没有人登录过</div>'));
- for(const a of accs){
-   const r=$(`<div class="row"><img src="https://q.qlogo.cn/headimg_dl?dst_uin=${a.qq}&spec=100&img_type=jpg" onerror="this.style.visibility='hidden'"><div class="m"><b>${a.qq}</b>
-     <span class="tag t-${a.status}">${{pending:'待审核',active:'正常',banned:'已封'}[a.status]}</span>${a.role==='admin'?'<span class="tag t-admin">管理员</span>':''}<span class="tag ${a.scope==='self'?'t-self':''}">${a.scope==='self'?'只看自己'+(a.student_no?' · '+a.student_no):' · 未绑考号'):'看全年级'}</span>
-     <small>设备 ${a.devices} 台 · 注册 ${new Date(a.created_at*1000).toLocaleString('zh-CN')} · 最近 ${a.last_seen?new Date(a.last_seen*1000).toLocaleString('zh-CN'):'—'}</small>
-     <form class="inline" data-bind style="margin-top:6px;${a.scope==='self'?'':'display:none'}"><input type="search" data-q placeholder="输入姓名或考号绑定" value="${a.student_name||a.note||''}"><button class="ghost small" type="button" data-dobind>绑定</button></form>
-     <div class="hint" data-res></div></div>
-     <div class="actions">
-       ${a.status==='pending'?'<form><button data-act="activate">通过</button></form>':''}
-       ${a.status!=='banned'?'<form><button class="ghost" data-act="ban">封禁</button></form>':'<form><button class="ghost" data-act="activate">解封</button></form>'}
-       <form><button class="ghost" data-act="${a.scope==='self'?'scope_all':'scope_self'}">${a.scope==='self'?'改为看全年级':'改为只看自己'}</button></form>
-       <form><button class="ghost" data-act="${a.role==='admin'?'unadmin':'admin'}">${a.role==='admin'?'取消管理员':'设为管理员'}</button></form>
-       <form><button class="ghost" data-act="kick">注销设备</button></form>
-     </div></div>`);
-   r.querySelectorAll('button[data-act]').forEach(b=>b.onclick=async()=>{try{await api('/admin/api/account',{qq:a.qq,action:b.dataset.act});render()}catch(err){alert(err.message)}});
-   const bind=r.querySelector('[data-dobind]');if(bind)bind.onclick=async()=>{const q=r.querySelector('[data-q]').value.trim();const res=r.querySelector('[data-res]');try{const j=await api('/admin/api/account',{qq:a.qq,action:'bind',q:q});res.textContent='已绑定：'+j.name+'（'+j.no+'）';setTimeout(render,600)}catch(err){res.textContent=err.message}};
-   list.appendChild(r);
- }
- app.appendChild(list);
- app.appendChild($(`<div class="sec">最近操作</div>`));
- const tb=$('<div class="card" style="padding:6px 12px"></div>');tb.appendChild($('<table><thead><tr><th>时间</th><th>QQ</th><th>动作</th><th>对象</th><th>IP</th></tr></thead><tbody>'+
-   audit.map(x=>`<tr><td>${new Date(x.at*1000).toLocaleString('zh-CN')}</td><td>${x.qq||'—'}</td><td>${x.action}</td><td>${x.target||''}</td><td>${x.ip||''}</td></tr>`).join('')+'</tbody></table>'));
- app.appendChild(tb);
- app.appendChild($(`<div class="hint" style="margin:14px 4px"><a href="#" id="lo" style="color:var(--pri)">退出管理页</a></div>`));app.querySelector('#lo').onclick=async(e)=>{e.preventDefault();await fetch('/admin/api/logout',{method:'POST'});showLogin()};
+:root{
+  --bg:#f6f7fb;--surface:#ffffff;--surface2:#eef1f8;--surface3:#e3e7f1;--fg:#1a1c20;--fg2:#5d6370;--outline:#c9ced9;
+  --pri:#0b57d0;--on-pri:#fff;--pri-c:#d9e4ff;--on-pri-c:#04275c;
+  --ok:#146c2e;--ok-c:#c9f0d3;--warn:#8a5300;--warn-c:#ffe2a8;--bad:#b3261e;--bad-c:#ffdad6;
+  --shadow:0 1px 2px rgba(15,20,40,.06),0 2px 8px rgba(15,20,40,.05);--r:16px;
 }
-(async()=>{try{await fetch('/admin/api/me');render()}catch(e){showLogin()}})();
-</script></body></html>"""
+[data-theme=dark]{
+  --bg:#0f1116;--surface:#191d25;--surface2:#232836;--surface3:#2e3444;--fg:#e6e8ee;--fg2:#a6acbb;--outline:#3c4252;
+  --pri:#a8c7ff;--on-pri:#062e6b;--pri-c:#1a4fa0;--on-pri-c:#d9e4ff;
+  --ok:#7bd88f;--ok-c:#1b4d2a;--warn:#ffcf8a;--warn-c:#5c3d00;--bad:#ffb3ae;--bad-c:#601410;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 2px 10px rgba(0,0,0,.3);
+}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 -apple-system,"PingFang SC","MiSans","HarmonyOS Sans","Segoe UI",Roboto,sans-serif;transition:background .25s,color .25s}
+svg{fill:currentColor;flex:none}
+/* ── 顶栏 ── */
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;height:60px;padding:0 16px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid color-mix(in srgb,var(--outline) 40%,transparent)}
+.topbar h1{font-size:17px;font-weight:600;margin:0;letter-spacing:.2px}
+.topbar .sp{flex:1}
+.iconbtn{width:40px;height:40px;border-radius:50%;border:0;background:transparent;color:var(--fg2);display:grid;place-items:center;cursor:pointer;transition:background .15s}
+.iconbtn:hover{background:var(--surface2);color:var(--fg)}
+/* ── 标签页 ── */
+.tabs{position:sticky;top:60px;z-index:19;display:flex;gap:4px;padding:8px 12px 0;overflow-x:auto;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(12px);scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;display:flex;align-items:center;gap:7px;padding:11px 18px;border:0;border-radius:999px;background:transparent;color:var(--fg2);font:500 14px/1 inherit;cursor:pointer;transition:.18s}
+.tab svg{width:19px;height:19px}
+.tab.on{background:var(--pri-c);color:var(--on-pri-c)}
+/* ── 布局 ── */
+main{max-width:1080px;margin:0 auto;padding:14px 14px calc(40px + env(safe-area-inset-bottom))}
+.grid{display:grid;gap:12px}
+.grid.stats{grid-template-columns:repeat(auto-fill,minmax(148px,1fr))}
+.grid.two{grid-template-columns:repeat(auto-fit,minmax(330px,1fr))}
+@media(max-width:360px){.grid.two{grid-template-columns:1fr}}
+/* ── 卡片 ── */
+.card{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);padding:16px;margin-bottom:12px}
+.card h2{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0 0 12px}
+.card h2 svg{width:19px;height:19px;color:var(--pri)}
+.card h2 .sp{flex:1}
+.sub{color:var(--fg2);font-size:12.5px}
+/* ── 数据卡 ── */
+.stat .num{font-size:30px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.stat .num small{font-size:15px;color:var(--fg2);font-weight:500}
+.stat .lbl{color:var(--fg2);font-size:12.5px;margin-top:2px}
+.stat.warn .num{color:var(--warn)}.stat.bad .num{color:var(--bad)}.stat.ok .num{color:var(--ok)}
+/* ── 按钮 ── */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 18px;border-radius:999px;border:0;font:500 13.5px/1 inherit;cursor:pointer;transition:.15s;white-space:nowrap}
+.btn svg{width:17px;height:17px}
+.btn.filled{background:var(--pri);color:var(--on-pri)}.btn.filled:hover{filter:brightness(1.08)}
+.btn.tonal{background:var(--pri-c);color:var(--on-pri-c)}
+.btn.outline{background:transparent;color:var(--pri);border:1px solid color-mix(in srgb,var(--pri) 55%,transparent)}
+.btn.danger{background:var(--bad-c);color:var(--bad)}
+.btn.ghost{background:transparent;color:var(--fg2)}
+.btn:disabled{opacity:.45;cursor:default;pointer-events:none}
+.btn.sm{height:32px;padding:0 13px;font-size:12.5px}
+/* ── 徽章 ── */
+.chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:500;white-space:nowrap}
+.chip.ok{background:var(--ok-c);color:var(--ok)}.chip.warn{background:var(--warn-c);color:var(--warn)}
+.chip.bad{background:var(--bad-c);color:var(--bad)}.chip.pri{background:var(--pri-c);color:var(--on-pri-c)}
+.chip.dim{background:var(--surface2);color:var(--fg2)}
+/* ── 输入 ── */
+.field{display:flex;align-items:center;gap:8px;height:44px;padding:0 14px;border-radius:14px;background:var(--surface2);border:1px solid transparent;transition:.15s}
+.field:focus-within{border-color:var(--pri);background:var(--surface)}
+.field svg{width:19px;height:19px;color:var(--fg2)}
+.field input{flex:1;min-width:0;border:0;background:transparent;color:var(--fg);font:inherit;outline:0}
+.field input::placeholder{color:var(--fg2)}
+/* ── 开关（MD3）── */
+.switch{position:relative;width:52px;height:32px;flex:none;cursor:pointer}
+.switch input{opacity:0;position:absolute;inset:0;margin:0;cursor:pointer}
+.switch .tr{position:absolute;inset:0;border-radius:999px;background:var(--surface3);border:2px solid var(--outline);transition:.22s}
+.switch .th{position:absolute;top:6px;left:6px;width:20px;height:20px;border-radius:50%;background:var(--outline);transition:.22s;display:grid;place-items:center}
+.switch input:checked~.tr{background:var(--pri);border-color:var(--pri)}
+.switch input:checked~.th{left:24px;width:24px;height:24px;top:4px;background:var(--on-pri)}
+/* ── 用户行 ── */
+.urow{display:flex;gap:12px;padding:13px 0;border-top:1px solid color-mix(in srgb,var(--outline) 35%,transparent)}
+.urow:first-of-type{border-top:0;padding-top:4px}
+.urow img{width:46px;height:46px;border-radius:50%;background:var(--surface2);object-fit:cover;flex:none}
+.urow .m{flex:1;min-width:0}
+.urow .n{font-weight:600;font-size:14.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.urow .qq{color:var(--fg2);font-size:12.5px;font-variant-numeric:tabular-nums}
+.urow .meta{color:var(--fg2);font-size:12px;margin-top:3px}
+.urow .acts{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}
+/* ── 键值行 ── */
+.kv{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid color-mix(in srgb,var(--outline) 30%,transparent);font-size:13.5px}
+.kv:first-of-type{border-top:0}
+.kv b{font-weight:600;text-align:right;word-break:break-all;font-variant-numeric:tabular-nums}
+.kv span{color:var(--fg2);flex:none}
+/* ── 表格 ── */
+.tblwrap{overflow-x:auto;border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:560px}
+th{color:var(--fg2);font-weight:500;text-align:left;padding:8px 10px;border-bottom:1px solid var(--outline);position:sticky;top:0;background:var(--surface)}
+td{padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--outline) 30%,transparent);word-break:break-all;vertical-align:top}
+/* ── 日志框 ── */
+.logbox{background:var(--surface2);border-radius:12px;padding:12px 14px;font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:var(--fg2)}
+.logbox .t{color:var(--fg);opacity:.65}
+/* ── 进度条 ── */
+.bar{height:8px;border-radius:999px;background:var(--surface3);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;border-radius:999px;background:var(--pri)}
+.bar i.ok{background:var(--ok)}.bar i.warn{background:var(--warn)}.bar i.bad{background:var(--bad)}
+/* ── 对话框 ── */
+.scrim{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.42);display:grid;place-items:center;padding:24px;opacity:0;pointer-events:none;transition:.18s}
+.scrim.show{opacity:1;pointer-events:auto}
+.dlg{width:min(400px,100%);background:var(--surface);border-radius:28px;padding:24px;box-shadow:0 12px 40px rgba(0,0,0,.3);transform:scale(.94);transition:.18s}
+.scrim.show .dlg{transform:scale(1)}
+.dlg h3{margin:0 0 8px;font-size:18px;font-weight:600}
+.dlg p{margin:0 0 22px;color:var(--fg2);font-size:13.5px;line-height:1.6}
+.dlg .row{display:flex;gap:10px;justify-content:flex-end}
+/* ── 小吃条 ── */
+#toast{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translate(-50%,80px);z-index:60;background:var(--fg);color:var(--bg);padding:11px 20px;border-radius:12px;font-size:13.5px;box-shadow:0 6px 24px rgba(0,0,0,.28);transition:.25s;max-width:86vw}
+#toast.show{transform:translate(-50%,0)}
+/* ── 登录 ── */
+#login{min-height:100vh;display:grid;place-items:center;padding:24px}
+#login .box{width:min(380px,100%);background:var(--surface);border-radius:28px;box-shadow:var(--shadow);padding:32px 26px;text-align:center}
+#login .logo{width:64px;height:64px;border-radius:20px;background:var(--pri-c);color:var(--on-pri-c);display:grid;place-items:center;margin:0 auto 14px}
+#login .logo svg{width:32px;height:32px}
+#login h1{font-size:21px;margin:0 0 4px}
+#login .sub{margin-bottom:22px}
+#login .field{margin-bottom:12px;text-align:left}
+.empty{text-align:center;color:var(--fg2);padding:26px 0;font-size:13px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.sec{font-size:12.5px;font-weight:600;color:var(--fg2);letter-spacing:.4px;margin:20px 4px -4px;text-transform:uppercase}
+</style></head><body>
+
+<div id="login" hidden><div class="box">
+  <div class="logo"><svg viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg></div>
+  <h1>一中帮 · 管理后台</h1><div class="sub">账号 · 更新 · 发行版 · 服务器</div>
+  <form id="loginform"><div class="field"><svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM9 8V6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9z"/></svg>
+  <input type="password" id="pw" placeholder="管理口令" autocomplete="current-password"></div>
+  <button class="btn filled" style="width:100%" type="submit">进入后台</button>
+  <div class="sub" id="loginmsg" style="margin:10px 0 0;min-height:18px"></div></form>
+</div></div>
+
+<div id="shell" hidden>
+  <header class="topbar">
+    <h1>一中帮 · 管理后台</h1><span class="sp"></span>
+    <button class="iconbtn" id="themebtn" title="切换深浅色"><svg width="21" height="21" viewBox="0 0 24 24" id="themeicon"></svg></button>
+    <button class="iconbtn" id="refbtn" title="刷新"><svg width="21" height="21" viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></button>
+    <button class="iconbtn" id="outbtn" title="退出"><svg width="21" height="21" viewBox="0 0 24 24"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg></button>
+  </header>
+  <nav class="tabs" id="tabs"></nav>
+  <main id="view"></main>
+</div>
+
+<div class="scrim" id="scrim"><div class="dlg">
+  <h3 id="dgtitle"></h3><p id="dgdesc"></p>
+  <div class="row"><button class="btn ghost" id="dgno">取消</button><button class="btn filled" id="dgyes">确定</button></div>
+</div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const I={
+ dash:'<svg viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>',
+ users:'<svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>',
+ up:'<svg viewBox="0 0 24 24"><path d="M17 1.01 7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14zm-4-6h3l-4-4-4 4h3v4h2v-4z"/></svg>',
+ rel:'<svg viewBox="0 0 24 24"><path d="M23 12l-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 9.09 5.5l-3.61.82.34 3.69L3 12l2.44 2.79-.34 3.69 3.61.82L12 21.04l2.91-2.53 3.61-.82-.34-3.69L23 12zm-12.91 4.72-3.8-3.81 1.48-1.48 2.32 2.33 5.85-5.87 1.48 1.48-7.33 7.35z"/></svg>',
+ srv:'<svg viewBox="0 0 24 24"><path d="M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>',
+ audit:'<svg viewBox="0 0 24 24"><path d="M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 16H5V5h2v3h10V5h2v14z"/></svg>',
+ search:'<svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>',
+};
+const TABS=[["overview","概览",I.dash],["users","用户",I.users],["update","自动更新",I.up],["releases","发行版",I.rel],["server","服务器",I.srv],["audit","审计",I.audit]];
+let TAB="overview", NICKS={}, DATA_CACHE={};
+const api=async(p,o)=>{const r=await fetch(p,{method:o?"POST":"GET",headers:{"Content-Type":"application/json"},body:o?JSON.stringify(o):undefined});
+ if(r.status===401){showLogin();throw new Error("未登录")}
+ const j=await r.json().catch(()=>({}));if(!r.ok||j.error)throw new Error(j.message||j.error||("HTTP "+r.status));return j};
+const fmtB=b=>b>=1<<30?(b/(1<<30)).toFixed(1)+" GB":b>=1<<20?(b/(1<<20)).toFixed(1)+" MB":(b/1024).toFixed(0)+" KB";
+const fmtT=s=>s>=86400?Math.floor(s/86400)+" 天 "+Math.floor(s%86400/3600)+" 时":s>=3600?Math.floor(s/3600)+" 时 "+Math.floor(s%3600/60)+" 分":Math.floor(s/60)+" 分 "+(s%60)+" 秒";
+const dt=ts=>ts?new Date(ts*1000).toLocaleString("zh-CN",{hour12:false}):"—";
+const iso=t=>t?new Date(t).toLocaleString("zh-CN",{hour12:false}):"—";
+let toastTimer;const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2600)};
+const ask=(title,desc,danger)=>new Promise(res=>{const s=$("#scrim");$("#dgtitle").textContent=title;$("#dgdesc").textContent=desc;
+ const y=$("#dgyes");y.textContent="确定";y.className="btn "+(danger?"danger":"filled");s.classList.add("show");
+ $("#dgno").onclick=()=>{s.classList.remove("show");res(false)};
+ y.onclick=()=>{s.classList.remove("show");res(true)}});
+const stat=(n,l,cls="",icon="")=>`<div class="card stat ${cls}"><div class="num">${n}</div><div class="lbl">${l}</div></div>`;
+const chip=(txt,cls)=>`<span class="chip ${cls}">${esc(txt)}</span>`;
+
+/* ── 登录/壳 ── */
+function showLogin(){$("#shell").hidden=true;$("#login").hidden=false;$("#pw").focus()}
+$("#loginform").onsubmit=async e=>{e.preventDefault();const m=$("#loginmsg");
+ try{await api("/admin/api/login",{pw:$("#pw").value});$("#login").hidden=true;$("#shell").hidden=false;$("#pw").value="";boot()}catch(err){m.textContent="口令不对，或尝试太频繁";$("#pw").select()}};
+$("#outbtn").onclick=async()=>{await api("/admin/api/logout",{});showLogin()};
+$("#refbtn").onclick=()=>{DATA_CACHE={};render()};
+$("#themebtn").onclick=()=>{const cur=document.documentElement.dataset.theme||"";
+ const next=cur==="dark"?"light":cur==="light"?"":"dark";document.documentElement.dataset.theme=next;
+ try{next?localStorage.setItem("yz-theme",next):localStorage.removeItem("yz-theme")}catch(e){}drawTheme()};
+function drawTheme(){const dark=document.documentElement.dataset.theme==="dark"||( !document.documentElement.dataset.theme&&matchMedia("(prefers-color-scheme:dark)").matches);
+ $("#themeicon").innerHTML=dark?'<path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-2.98 0-5.4-2.42-5.4-5.4 0-1.81.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z"/>':'<path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zm9 5h-2.07c-.44-3.59-3.34-6.49-6.93-6.93V3h-2v2.07C6.41 5.51 3.51 8.41 3.07 12H1v2h2.07c.44 3.59 3.34 6.49 6.93 6.93V23h2v-2.07c3.59-.44 6.49-3.34 6.93-6.93H23v-2h.01z"/>'}
+try{const t=localStorage.getItem("yz-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}
+
+function drawTabs(){$("#tabs").innerHTML=TABS.map(([id,label,icon])=>`<button class="tab ${id===TAB?"on":""}" data-tab="${id}">${icon}${label}</button>`).join("");
+ $("#tabs").querySelectorAll(".tab").forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;location.hash=TAB;drawTabs();render()})}
+
+async function render(){const v=$("#view");v.innerHTML=`<div class="empty">加载中…</div>`;
+ try{await ({overview:rOverview,users:rUsers,update:rUpdate,releases:rReleases,server:rServer,audit:rAudit})[TAB](v)}catch(e){v.innerHTML=`<div class="card"><div class="empty">${esc(e.message||"加载失败")}</div></div>`}}
+
+/* ── 概览 ── */
+async function rOverview(v){const d=await api("/admin/api/overview");const s=d.server,u=d.update;
+ v.innerHTML=`<div class="grid stats">${stat(d.accounts,"账号总数","")+stat(d.pending,"待审核",d.pending?"warn":"")+stat(d.banned,"已封禁",d.banned?"bad":"")+stat(d.devices,"在线设备")+stat(d.active_today,"今日活跃","ok")+stat(d.today,"今日请求")}</div>
+ <div class="grid two" style="margin-top:12px">
+  <div class="card"><h2>${I.srv}服务状态${chip(s.service==="active"?"运行中":"异常",s.service==="active"?"ok":"bad")}<span class="sp"></span><button class="btn sm tonal" onclick="go('server')">详情</button></h2>
+   <div class="kv"><span>已运行</span><b>${fmtT(s.uptime)}</b></div>
+   <div class="kv"><span>系统负载</span><b>${s.load}</b></div>
+   <div class="kv"><span>磁盘剩余</span><b>${fmtB(s.disk_free)} / ${fmtB(s.disk_total)}</b></div>
+   <div class="kv"><span>内存可用</span><b>${fmtB(s.mem_avail)} / ${fmtB(s.mem_total)}</b></div></div>
+  <div class="card"><h2>${I.up}自动更新${chip(u.timer==="active"?"守护中":"已暂停",u.timer==="active"?"ok":"warn")}${u.pending?chip("有新提交待部署","pri"):""}<span class="sp"></span><button class="btn sm tonal" onclick="go('update')">管理</button></h2>
+   <div class="kv"><span>线上版本基线</span><b class="mono">${u.baseline.sha||"—"}</b></div>
+   <div class="kv"><span>基线时间</span><b>${iso(u.baseline.time)}</b></div>
+   <div class="kv"><span>仓库最新</span><b class="mono">${u.repo.sha||"—"}${u.repo.sha&&u.repo.sha!==u.baseline.sha?' <span class="chip pri">待部署</span>':""}</b></div>
+   <div class="kv"><span>追平开关</span><b>${u.reconciled?"已打开":"待命"}</b></div></div>
+ </div>
+ <div class="card"><h2>${I.rel}最新发行版<span class="sp"></span><button class="btn sm tonal" onclick="go('releases')">全部</button></h2>
+  ${d.latest_release&&d.latest_release.tag?`<div class="kv"><span>APP 版本</span><b>v${esc(d.latest_release.tag)}</b></div>
+  <div class="kv"><span>发布时间</span><b>${iso(d.latest_release.published_at)}</b></div>
+  <div class="kv"><span>安装包</span><b>${esc(d.latest_release.apk?d.latest_release.apk.name:"无")} · ${d.latest_release.apk?fmtB(d.latest_release.apk.size):""}</b></div>`:'<div class="empty">暂时取不到 GitHub 数据</div>'}</div>`}
+window.go=t=>{TAB=t;location.hash=t;drawTabs();render();window.scrollTo(0,0)};
+
+/* ── 用户 ── */
+async function rUsers(v){v.innerHTML=`<div class="field" style="margin-bottom:12px">${I.search}<input id="usearch" placeholder="搜索 QQ / 昵称 / 姓名 / 考号"></div>
+ <div class="card"><h2>${I.users}账号列表<span class="sp"></span><span class="sub" id="ucount"></span></h2><div id="ulist"><div class="empty">加载中…</div></div></div>
+ <div class="card"><h2>直接添加账号</h2><div class="field"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg><input id="newqq" placeholder="输入 QQ 号，直接添加并激活" inputmode="numeric"></div><div class="sub" id="newmsg" style="margin-top:8px;min-height:16px"></div></div>`;
+ const accs=await api("/admin/api/accounts");
+ const nicks=await api("/admin/api/qqinfo?qqs="+accs.map(a=>a.qq).join(",")).catch(()=>({}));
+ const list=$("#ulist");let show=accs;
+ const draw=()=>{$("#ucount").textContent=show.length+" 个账号";if(!show.length){list.innerHTML='<div class="empty">还没有人登录过</div>';return}
+  list.innerHTML=show.map(a=>{const nick=nicks[a.qq]||"";
+   return `<div class="urow" data-qq="${esc(a.qq)}"><img src="https://q1.qlogo.cn/g?b=qq&nk=${esc(a.qq)}&s=100" onerror="this.style.visibility='hidden'">
+   <div class="m"><div class="n">${nick?esc(nick):('<span class="sub">未取到昵称</span>')} ${chip({pending:"待审核",active:"正常",banned:"已封禁"}[a.status]||a.status,{pending:"warn",active:"ok",banned:"bad"}[a.status]||"dim")}
+   ${a.role==="admin"?chip("管理员","pri"):''}${chip(a.scope==="self"?"只看自己"+(a.student_no?" · "+esc(a.student_no):" · 未绑考号"):"看全年级",a.scope==="self"?"pri":"dim")}</div>
+   <div class="qq">QQ ${esc(a.qq)}${a.student_name?' · 学生 '+esc(a.student_name):""}</div>
+   <div class="meta">设备 ${a.devices} 台 · 注册 ${dt(a.created_at)} · 最近 ${a.last_seen?dt(a.last_seen):"—"}</div>
+   ${a.scope==="self"?`<div class="field" style="height:38px;margin-top:8px"><input data-bindq placeholder="输入姓名或考号绑定" value="${esc(a.student_name||"")}"><button class="btn sm tonal" data-bind>绑定</button></div><div class="sub" data-bindres style="margin-top:4px"></div>`:""}
+   <div class="acts">
+    ${a.status==="pending"?`<button class="btn sm filled" data-act="activate">通过</button>`:""}
+    ${a.status!=="banned"?`<button class="btn sm outline" data-act="ban">封禁</button>`:`<button class="btn sm filled" data-act="activate">解封</button>`}
+    <button class="btn sm ghost" data-act="${a.scope==="self"?"scope_all":"scope_self"}">${a.scope==="self"?"改为看全年级":"改为只看自己"}</button>
+    <button class="btn sm ghost" data-act="${a.role==="admin"?"unadmin":"admin"}">${a.role==="admin"?"取消管理员":"设为管理员"}</button>
+    <button class="btn sm ghost" data-act="kick">注销设备</button></div></div></div>`}).join("");
+  list.querySelectorAll("[data-act]").forEach(b=>b.onclick=async()=>{const qq=b.closest(".urow").dataset.qq;
+   try{await api("/admin/api/account",{qq,action:b.dataset.act});toast("已操作");rUsers(v)}catch(e){toast(e.message)}});
+  list.querySelectorAll("[data-bind]").forEach(b=>b.onclick=async()=>{const row=b.closest(".urow");const qq=row.dataset.qq;
+   try{const j=await api("/admin/api/account",{qq,action:"bind",q:row.querySelector("[data-bindq]").value.trim()});toast("已绑定 "+j.name);setTimeout(()=>rUsers(v),500)}catch(e){row.querySelector("[data-bindres]").textContent=e.message}})};
+ draw();
+ $("#usearch").oninput=e=>{const q=e.target.value.trim().toLowerCase();
+  show=q?accs.filter(a=>(a.qq+(nicks[a.qq]||"")+(a.student_name||"")+(a.student_no||"")).toLowerCase().includes(q)):accs;draw()};
+ $("#newqq").onkeydown=async e=>{if(e.key!=="Enter")return;const qq=e.target.value.trim();if(!qq)return;
+  try{await api("/admin/api/account",{qq,action:"activate"});toast("已添加并激活");rUsers(v)}catch(err){$("#newmsg").textContent=err.message}}}
+
+/* ── 自动更新 ── */
+async function rUpdate(v){const [u,bk]=await Promise.all([api("/admin/api/update/status"),api("/admin/api/update/backups")]);
+ v.innerHTML=`<div class="card"><h2>${I.up}仓库自动更新
+   <span class="sp"></span><label class="switch"><input type="checkbox" id="utimer" ${u.timer==="active"?"checked":""}><span class="tr"></span><span class="th"></span></label></h2>
+  <div class="sub" style="margin:-6px 0 8px">每 5 分钟检查一次 GitHub 仓库，服务器代码有新提交时自动备份并部署，失败自动回滚。</div>
+  <div class="kv"><span>守护定时器</span><b>${chip(u.timer==="active"?"运行中":"已暂停",u.timer==="active"?"ok":"warn")}</b></div>
+  <div class="kv"><span>追平开关</span><b>${u.reconciled?"已打开（仓库即真相源）":"待命（仓库落后线上）"}</b></div>
+  <div class="kv"><span>线上版本基线</span><b class="mono">${u.baseline.sha||"—"}</b></div>
+  <div class="kv"><span>基线时间</span><b>${iso(u.baseline.time)}</b></div>
+  <div class="kv"><span>仓库最新提交</span><b class="mono">${u.repo.sha||"—"}${u.pending?' <span class="chip pri">待部署</span>':""}</b></div>
+  <div class="kv"><span>线上部署文件</span><b>${u.deployed?fmtB(u.deployed.size)+" · "+dt(u.deployed.mtime):"—"}</b></div>
+  <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap"><button class="btn filled" id="ucheck">立即检查更新</button></div></div>
+ <div class="card"><h2>最近日志</h2><div class="logbox" id="ulog">${u.log.length?u.log.map(l=>esc(l)).join("\n"):"（暂无日志，守护静默运行中）"}</div></div>
+ <div class="card"><h2>部署备份<span class="sp"></span><span class="sub">每次自动部署前自动备份源码+账号库</span></h2>
+  ${bk.length?`<div class="tblwrap"><table><thead><tr><th>备份</th><th>大小</th><th>时间</th></tr></thead><tbody>${bk.map(b=>`<tr><td>${esc(b.name)}${b.dir?' <span class="chip dim">目录</span>':""}</td><td>${fmtB(b.size)}</td><td>${dt(b.mtime)}</td></tr>`).join("")}</tbody></table></div>`:'<div class="empty">还没有备份</div>'}</div>`;
+ $("#utimer").onchange=async e=>{const on=e.target.checked;
+  if(!on&&!await ask("暂停自动更新？","暂停后仓库更新不会自动部署到服务器，需要手动恢复。",false)){e.target.checked=true;return}
+  try{const r=await api("/admin/api/update/timer",{on});toast(r.timer==="active"?"守护已开启":"守护已暂停")}catch(err){toast(err.message)}rUpdate(v)};
+ $("#ucheck").onclick=async()=>{const b=$("#ucheck");b.disabled=true;b.textContent="检查中…";
+  try{const r=await api("/admin/api/update/check",{});toast(r.status&&r.status.pending?"检查完成：有新提交，已触发部署":"检查完成：已是最新");rUpdate(v)}catch(e){toast("检查失败："+e.message);b.disabled=false;b.textContent="立即检查更新"}}}
+
+/* ── 发行版 ── */
+async function rReleases(v){const rs=await api("/admin/api/releases");
+ if(!rs.length){v.innerHTML='<div class="card"><div class="empty">暂时取不到 GitHub 数据，稍后再试</div></div>';return}
+ const l=rs[0];
+ v.innerHTML=`<div class="card"><h2>${I.rel}最新版本<span class="sp"></span>${chip("v"+esc(l.tag),"pri")}</h2>
+  <div class="kv"><span>版本名称</span><b>${esc(l.name)}</b></div>
+  <div class="kv"><span>发布时间</span><b>${iso(l.published_at)}</b></div>
+  ${l.apk?`<div class="kv"><span>安装包</span><b>${esc(l.apk.name)}</b></div><div class="kv"><span>大小 / 下载</span><b>${fmtB(l.apk.size)} · ${l.apk.downloads} 次</b></div>`:""}
+  ${l.notes?`<div class="logbox" style="margin-top:10px;max-height:160px">${esc(l.notes)}</div>`:""}
+  <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+   ${l.apk?`<a class="btn filled" href="${esc(l.apk.url)}" target="_blank" rel="noopener">下载 APK</a>`:""}
+   <a class="btn tonal" href="${esc(l.url)}" target="_blank" rel="noopener">打开发行页</a></div></div>
+ <div class="card"><h2>历史版本</h2><div class="tblwrap"><table><thead><tr><th>版本</th><th>发布时间</th><th>安装包</th><th>下载</th></tr></thead>
+  <tbody>${rs.slice(1).map(r=>`<tr><td><a href="${esc(r.url)}" target="_blank" rel="noopener" style="color:var(--pri)">v${esc(r.tag)}</a></td><td>${iso(r.published_at)}</td><td>${r.apk?fmtB(r.apk.size):"—"}</td><td>${r.apk?r.apk.downloads:"—"}</td></tr>`).join("")}</tbody></table></div></div>`}
+
+/* ── 服务器 ── */
+async function rServer(v){const [s,logs]=await Promise.all([api("/admin/api/server/info"),api("/admin/api/server/logs").catch(()=>({lines:[]}))]);
+ const dp=s.disk_total?Math.round((s.disk_total-s.disk_free)/s.disk_total*100):0, mp=s.mem_total?Math.round((s.mem_total-s.mem_avail)/s.mem_total*100):0;
+ v.innerHTML=`<div class="grid stats">${stat(fmtT(s.uptime).split(" ")[0],"<span style='font-size:15px'>已运行 "+fmtT(s.uptime)+"</span>")+stat(s.load,"系统负载",s.load>2?"warn":"")+stat(dp+"%","磁盘使用",dp>85?"bad":dp>70?"warn":"ok")+stat(mp+"%","内存使用",mp>85?"bad":"")}</div>
+ <div class="card" style="margin-top:12px"><h2>${I.srv}数据服务${chip(s.service==="active"?"运行中":"异常",s.service==="active"?"ok":"bad")}</h2>
+  <div class="kv"><span>磁盘</span><b>${fmtB(s.disk_free)} 可用 / 共 ${fmtB(s.disk_total)}</b></div><div class="bar"><i class="${dp>85?"bad":dp>70?"warn":"ok"}" style="width:${dp}%"></i></div>
+  <div class="kv" style="margin-top:8px"><span>内存</span><b>${fmtB(s.mem_avail)} 可用 / 共 ${fmtB(s.mem_total)}</b></div><div class="bar"><i class="${mp>85?"bad":mp>70?"warn":"ok"}" style="width:${mp}%"></i></div></div>
+ <div class="card"><h2>数据归档</h2>${s.archives.map(a=>`<div class="kv"><span>${esc(a.grade)} · ${esc(a.exam)}</span><b>${a.classes} 个班 · ${a.students} 名学生</b></div>`).join("")||'<div class="empty">无</div>'}</div>
+ <div class="card"><h2>服务日志<span class="sp"></span><button class="btn sm tonal" onclick="render()">刷新</button></h2>
+  <div class="logbox">${logs.lines.length?logs.lines.map(esc).join("\n"):"（暂无日志）"}</div></div>
+ <div class="card"><h2 style="color:var(--bad)">危险操作</h2>
+  <div class="sub" style="margin-bottom:12px">重启数据服务会断开所有正在查询的用户连接（约 3 秒），管理页也需要重新登录。</div>
+  <button class="btn danger" id="srestart">重启数据服务</button></div>`;
+ $("#srestart").onclick=async()=>{if(!await ask("重启数据服务？","所有用户的查询会中断几秒，确认继续？",true))return;
+  try{await api("/admin/api/server/restart",{});toast("正在重启…")}catch(e){toast(e.message)}}}
+
+/* ── 审计 ── */
+async function rAudit(v){const rows=await api("/admin/api/audit");
+ const name={login:"登录",register:"注册",logout:"退出",sheet:"查看成绩单",image:"查看答卷图",login_denied:"登录被拒",
+  admin_activate:"管理·激活",admin_ban:"管理·封禁",admin_scope_all:"管理·改全年级",admin_scope_self:"管理·改只看自己",
+  admin_admin:"管理·设管理员",admin_unadmin:"管理·取消管理员",admin_kick:"管理·注销设备",admin_bind:"管理·绑定学生",
+  admin_update_check:"管理·检查更新",admin_update_timer_on:"管理·开启守护",admin_update_timer_off:"管理·暂停守护",admin_restart:"管理·重启服务"};
+ v.innerHTML=`<div class="card"><h2>${I.audit}最近操作<span class="sp"></span><button class="btn sm tonal" onclick="render()">刷新</button></h2>
+  ${rows.length?`<div class="tblwrap"><table><thead><tr><th>时间</th><th>QQ</th><th>动作</th><th>对象</th><th>IP</th></tr></thead><tbody>
+  ${rows.map(x=>`<tr><td>${dt(x.at)}</td><td>${esc(x.qq||"—")}</td><td>${esc(name[x.action]||x.action)}</td><td>${esc(x.target||"")}</td><td class="mono">${esc(x.ip||"")}</td></tr>`).join("")}</tbody></table></div>`:'<div class="empty">暂无记录</div>'}</div>`}
+
+/* ── 启动 ── */
+async function boot(){drawTabs();const h=location.hash.replace("#","");TAB=TABS.some(t=>t[0]===h)?h:"overview";drawTabs();render()}
+drawTheme();
+(async()=>{try{const r=await fetch("/admin/api/me");if(r.ok){$("#login").hidden=true;$("#shell").hidden=false;boot()}else showLogin()}catch(e){showLogin()}})();
+</script></body></html>
+"""
+
 
 
 # ───────────────────────── HTTP ─────────────────────────
 class H(BaseHTTPRequestHandler):
-    server_version = "yizhong-local/2.1"
+    server_version = "yizhong-local/2.2"
     admin_sessions = set()
 
     def setup(self):
@@ -687,6 +1100,46 @@ class H(BaseHTTPRequestHandler):
                 DB.audit(acc, "admin_bind", f"{hit[0].grade_name}/{hit[2]} {no}", self.client_address[0]); return self._send(200, {"ok": True, "name": hit[2], "no": no})
             else: return self._send(400, {"error": "unknown action"})
             DB.audit(acc, "admin_" + action, "", self.client_address[0]); return self._send(200, {"ok": True})
+        # ── 管理后台 v2：运维扩展 ──
+        if path == "/admin/api/overview":
+            g = lambda sql: DB.q(sql, one=True)[0]
+            return self._send(200, {
+                "accounts": g("SELECT COUNT(*) FROM accounts"),
+                "pending": g("SELECT COUNT(*) FROM accounts WHERE status='pending'"),
+                "banned": g("SELECT COUNT(*) FROM accounts WHERE status='banned'"),
+                "devices": g("SELECT COUNT(*) FROM devices WHERE revoked=0"),
+                "today": g("SELECT COUNT(*) FROM audit WHERE at>=%d" % (now() - 86400)),
+                "active_today": g("SELECT COUNT(DISTINCT account_id) FROM audit WHERE at>=%d AND account_id>0" % (now() - 86400)),
+                "server": server_info(), "update": read_update_status(),
+                "latest_release": (github_releases() or [{}])[0]})
+        if path == "/admin/api/qqinfo":
+            qqs = [q for q in re.split(r"[^\d]+", str(p.get("qqs", ""))) if q][:60]
+            return self._send(200, qq_nicknames(qqs))
+        if path == "/admin/api/update/status": return self._send(200, read_update_status())
+        if path == "/admin/api/update/backups": return self._send(200, list_backups())
+        if path == "/admin/api/update/check" and self.command == "POST":
+            ok, msg = run_priv("systemctl", "start", "yizhong-update.service")
+            if ok: time.sleep(1.5)
+            DB.audit(None, "admin_update_check", "ok" if ok else msg[:100], self.client_address[0])
+            return self._send(200 if ok else 500, {"ok": ok, "message": msg, "status": read_update_status()})
+        if path == "/admin/api/update/timer" and self.command == "POST":
+            on = str(p.get("on", "")).lower() in ("1", "true", "yes")
+            if on: ok, msg = run_priv("systemctl", "enable", "--now", "yizhong-update.timer")
+            else: ok, msg = run_priv("systemctl", "disable", "--now", "yizhong-update.timer")
+            DB.audit(None, "admin_update_timer_" + ("on" if on else "off"), "ok" if ok else msg[:100], self.client_address[0])
+            timer = _sys(["systemctl", "is-active", "yizhong-update.timer"])
+            return self._send(200 if ok else 500, {"ok": ok, "message": msg, "timer": timer})
+        if path == "/admin/api/releases": return self._send(200, github_releases())
+        if path == "/admin/api/server/info": return self._send(200, server_info())
+        if path == "/admin/api/server/logs":
+            out = _sys(["journalctl", "-u", "yizhong-data", "-n", "100", "--no-pager"])
+            if not out.strip():
+                ok, out = run_priv("journalctl", "-u", "yizhong-data", "-n", "100", "--no-pager")
+            return self._send(200, {"lines": out.splitlines()[-100:]})
+        if path == "/admin/api/server/restart" and self.command == "POST":
+            DB.audit(None, "admin_restart", "", self.client_address[0])
+            threading.Timer(0.8, lambda: run_priv("systemctl", "restart", "yizhong-data.service")).start()
+            return self._send(200, {"ok": True})
         return self._send(404, {"error": "not found"})
 
 
