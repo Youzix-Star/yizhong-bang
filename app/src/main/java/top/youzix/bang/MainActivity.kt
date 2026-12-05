@@ -126,10 +126,10 @@ class MainActivity : ComponentActivity() {
                                 .background(MiuixTheme.colorScheme.background),
                         )
                         AppNavHost(state, viewModel, scope)
+                        updateInfo?.let { info ->
+                            UpdateDialog(info = info, onDismiss = { updateInfo = null })
+                        }
                     }
-                }
-                updateInfo?.let { info ->
-                    UpdateDialog(info = info, onDismiss = { updateInfo = null })
                 }
             }
         }

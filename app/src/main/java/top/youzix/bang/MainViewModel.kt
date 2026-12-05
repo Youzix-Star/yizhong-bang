@@ -559,7 +559,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         schoolMeta = null
         cloudMeta = null
         settingsStore.schoolLink = ""
-        _state.value = UiState(phase = Phase.Gate, cloud = savedQq.isNotBlank())
+        _state.value = UiState(phase = Phase.Gate, cloud = false)
         viewModelScope.launch {
             if (token != null) runCatching { cloud.logout(token) }
             repo.reset()

@@ -28,27 +28,28 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
 
 @Composable
 fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
     val colors = MiuixTheme.colorScheme
+    val glass = LocalMiuixComponentScope.current
     val context = LocalContext.current
     var showBackup by remember { mutableStateOf(false) }
 
-    WindowDialog(
+    GlassDialog(
+        onDismissRequest = onDismiss,
         show = true,
+        backdrop = glass.pageBackdrop,
         title = "发现新版本 v${info.version}",
         summary = "选择更新源",
-        onDismissRequest = onDismiss,
         onDismissFinished = onDismiss,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (info.notes.isNotBlank()) {

@@ -64,7 +64,7 @@ fun OverviewTab(state: UiState, viewModel: MainViewModel, scrollBehavior: Scroll
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp + topInset, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (!state.cloud && state.meta == null) {
+        if (state.account == null && state.meta == null) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),

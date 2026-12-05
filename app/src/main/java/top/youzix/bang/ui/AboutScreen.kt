@@ -61,7 +61,7 @@ import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.icon.extended.Link
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
 
 @Composable
 fun AboutScreen(
@@ -261,36 +261,34 @@ fun AboutScreen(
         UpdateDialog(info = info, onDismiss = { manualUpdate = null })
     }
     if (upToDate) {
-        WindowDialog(
+        GlassDialog(
+            onDismissRequest = { upToDate = false },
             show = true,
+            backdrop = glass.pageBackdrop,
             title = "检查更新",
             summary = "已是最新版本 v${BuildConfig.VERSION_NAME}",
-            onDismissRequest = { upToDate = false },
             onDismissFinished = { upToDate = false },
         ) {
             TextButton(
                 text = "好",
                 onClick = { upToDate = false },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
     updateError?.let { message ->
-        WindowDialog(
+        GlassDialog(
+            onDismissRequest = { updateError = null },
             show = true,
+            backdrop = glass.pageBackdrop,
             title = "检查更新失败",
             summary = message,
-            onDismissRequest = { updateError = null },
             onDismissFinished = { updateError = null },
         ) {
             TextButton(
                 text = "好",
                 onClick = { updateError = null },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

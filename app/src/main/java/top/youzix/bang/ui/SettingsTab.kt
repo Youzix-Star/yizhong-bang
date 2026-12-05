@@ -69,7 +69,7 @@ fun SettingsTab(
         contentPadding = PaddingValues(top = topInset, bottom = 104.dp),
     ) {
         item { Spacer(Modifier.height(4.dp)) }
-        if (!state.cloud) {
+        if (state.account == null) {
             item { SettingsSectionTitle("账号") }
             item {
                 Card(

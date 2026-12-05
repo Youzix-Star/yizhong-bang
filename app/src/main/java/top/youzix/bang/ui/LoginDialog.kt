@@ -1,6 +1,7 @@
 package top.youzix.bang.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -29,22 +30,24 @@ import top.youzix.bang.UiState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
 
 /** 进入主页后弹出的登录框：QQ 号或成绩分析链接，回车/点击即可。 */
 @Composable
 fun LoginDialog(state: UiState, viewModel: MainViewModel, onDismiss: () -> Unit) {
     val colors = MiuixTheme.colorScheme
+    val glass = LocalMiuixComponentScope.current
     var input by remember { mutableStateOf("") }
 
-    WindowDialog(
+    GlassDialog(
+        onDismissRequest = onDismiss,
         show = true,
+        backdrop = glass.pageBackdrop,
         title = "登录一中帮",
         summary = "输入 QQ 号，或粘贴成绩分析链接",
-        onDismissRequest = onDismiss,
         onDismissFinished = onDismiss,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

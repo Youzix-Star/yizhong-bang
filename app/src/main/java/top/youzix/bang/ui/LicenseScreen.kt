@@ -38,7 +38,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
 
 private data class LicenseItem(
     val name: String,
@@ -193,18 +193,15 @@ fun LicenseScreen(onClose: () -> Unit) {
     }
 
     selected?.let { item ->
-        WindowDialog(
+        GlassDialog(
+            onDismissRequest = { selected = null },
             show = true,
+            backdrop = LocalMiuixComponentScope.current.pageBackdrop,
             title = item.name,
             summary = "${item.license} · ${item.author}",
-            onDismissRequest = { selected = null },
             onDismissFinished = { selected = null },
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = item.summary,
                     fontSize = 13.sp,
