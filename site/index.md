@@ -13,6 +13,9 @@ hero:
       text: 快速开始
       link: /guide/
     - theme: alt
+      text: 立即下载
+      link: /guide/install
+    - theme: alt
       text: GitHub
       link: https://github.com/Youzix-Star/yizhong-bang
 
