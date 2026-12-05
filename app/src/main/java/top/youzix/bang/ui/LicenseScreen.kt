@@ -37,16 +37,20 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
 
 @Composable
 fun LicenseScreen(onClose: () -> Unit) {
@@ -54,32 +58,17 @@ fun LicenseScreen(onClose: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     var selected by remember { mutableStateOf<Library?>(null) }
 
-    PredictiveBackContainer(onBack = onClose) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.background),
-        ) {
-            SmallTopAppBar(
-                title = "开源许可",
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(
-                            imageVector = MiuixIcons.ChevronBackward,
-                            contentDescription = "返回",
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                },
-            )
+    val backdrop = rememberMiuixBlurBackdrop(LocalMiuixComponentScope.current.useOs4)
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
+    PredictiveBackContainer(onBack = onClose) {
+        Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
             LazyColumn(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .overScrollVertical()
-                    .navigationBarsPadding(),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
+                    .fillMaxSize()
+                    .then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier)
+                    .overScrollVertical(),
+                contentPadding = PaddingValues(top = statusTop + 64.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 item { Spacer(Modifier.size(16.dp)) }
@@ -88,6 +77,20 @@ fun LicenseScreen(onClose: () -> Unit) {
                 }
                 item { Spacer(Modifier.navigationBarsPadding()) }
             }
+
+            GlassTopAppBar(
+                title = "开源许可",
+                backdrop = backdrop,
+                navigationIcon = {
+                    GlassIconButton(onClick = onClose, backdrop = backdrop) {
+                        Icon(
+                            imageVector = MiuixIcons.ChevronBackward,
+                            contentDescription = "返回",
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                },
+            )
         }
     }
 
