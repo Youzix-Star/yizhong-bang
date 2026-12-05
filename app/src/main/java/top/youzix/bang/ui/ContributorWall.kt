@@ -36,11 +36,16 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -97,22 +102,53 @@ data class Contributor(
     val login: String,
     val name: String,
     @DrawableRes val avatar: Int,
+    val description: String = "",
     val url: String? = null,
     val qq: String? = null,
+    val showQq: Boolean = false,
 )
 
 private val appContributors = listOf(
     Contributor(
         login = "Youzix-Star",
-        name = "Youzix-Star",
+        name = "Youzix_Star",
         avatar = R.drawable.contributor_youzix,
+        description = "本软件核心贡献者",
         url = "https://github.com/Youzix-Star",
     ),
     Contributor(
         login = "qq3921115244",
-        name = "开学了消失之人",
+        name = "开学消失之人",
         avatar = R.drawable.contributor_qq3921115244,
+        description = "本软件核心贡献者（主要为后端实现） & 提供一些资金😋😋😋",
         qq = "3921115244",
+        showQq = true,
+    ),
+    Contributor(
+        login = "qq3875320351",
+        name = "彳亍口巴",
+        avatar = R.drawable.contributor_chixing,
+        description = "提供一些服务器",
+        qq = "3875320351",
+        showQq = false,
+    ),
+    Contributor(
+        login = "deepseek",
+        name = "深度求索",
+        avatar = R.drawable.contributor_deepseek,
+        description = "本软件绝大部分代码实现由 DeepSeek 完成",
+    ),
+    Contributor(
+        login = "moonshot",
+        name = "月之暗面",
+        avatar = R.drawable.contributor_moonshot,
+        description = "本软件部分代码实现由 Kimi K3.1 Pro 完成",
+    ),
+    Contributor(
+        login = "zhipu",
+        name = "智谱华章",
+        avatar = R.drawable.contributor_zhipu,
+        description = "本软件部分代码实现由 GLM 5.3/5.4 完成",
     ),
 )
 
@@ -126,44 +162,21 @@ private val WallOffsetSaver = listSaver(
 @Composable
 fun ContributorWall(modifier: Modifier = Modifier) {
     val contributors = appContributors
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val onSelect: (Contributor) -> Unit = { contributor ->
-        when {
-            contributor.url != null -> runCatching {
-                context.startActivity(
-                    android.content.Intent(
-                        android.content.Intent.ACTION_VIEW,
-                        android.net.Uri.parse(contributor.url),
-                    ),
-                )
-            }
-            contributor.qq != null -> {
-                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                    as android.content.ClipboardManager
-                clipboard.setPrimaryClip(
-                    android.content.ClipData.newPlainText("QQ", contributor.qq),
-                )
-                android.widget.Toast.makeText(
-                    context,
-                    "已复制 QQ ${contributor.qq}",
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
-            }
-        }
-    }
+    var selected by remember { mutableStateOf<Contributor?>(null) }
+    val onSelect: (Contributor) -> Unit = { selected = it }
     var zoom by rememberSaveable { mutableFloatStateOf(MaxWallZoom) }
     var offset by rememberSaveable(stateSaver = WallOffsetSaver) { mutableStateOf(Offset.Zero) }
     var motionJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val decay = rememberSplineBasedDecay<Float>()
     val density = LocalDensity.current
-    val avatarSize = 48.dp
+    val avatarSize = 40.dp
     val geometry = remember(contributors.size, density) {
         with(density) { contributorWallGeometry(contributors.size, avatarSize.toPx(), 6.dp.toPx()) }
     }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val canvasHeight = maxWidth.coerceAtMost(210.dp)
+        val canvasHeight = maxWidth.coerceAtMost(190.dp)
         val viewport = with(density) { Size(maxWidth.toPx(), canvasHeight.toPx()) }
         val inset = with(density) { 8.dp.toPx() }
         val available = Size(viewport.width - inset * 2, viewport.height - inset * 2)
@@ -294,6 +307,69 @@ fun ContributorWall(modifier: Modifier = Modifier) {
                     }
                 }
             }
+        }
+    }
+
+    selected?.let { ContributorDialog(it) { selected = null } }
+}
+
+@Composable
+private fun ContributorDialog(contributor: Contributor, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        show = true,
+        backdrop = LocalMiuixComponentScope.current.pageBackdrop,
+        title = contributor.name,
+        onDismissFinished = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Image(
+                painter = painterResource(contributor.avatar),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(72.dp).clip(CircleShape),
+            )
+            if (contributor.description.isNotBlank()) {
+                Text(
+                    text = contributor.description,
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            if (contributor.showQq && contributor.qq != null) {
+                Text(
+                    text = "QQ ${contributor.qq}",
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            if (contributor.url != null) {
+                TextButton(
+                    text = "打开 GitHub",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(contributor.url),
+                                ),
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
+            TextButton(
+                text = "关闭",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
