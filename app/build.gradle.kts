@@ -17,7 +17,7 @@ android {
         versionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 67
         versionName = findProperty("versionName") as String? ?: "1.0.67"
         val cloudBaseUrl = providers.gradleProperty("cloudBaseUrl")
-            .orElse("https://gongsheng.youzix.top")
+            .orElse("http://gongsheng.youzix.top")
             .get()
         buildConfigField("String", "CLOUD_BASE_URL", "\"$cloudBaseUrl\"")
     }
