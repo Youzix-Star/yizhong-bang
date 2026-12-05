@@ -34,6 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -79,12 +82,16 @@ fun AboutScreen(
     var updateError by remember { mutableStateOf<String?>(null) }
     val egg = remember { EggController() }
     val glass = LocalMiuixComponentScope.current
+    val density = LocalDensity.current
 
+    var headerHeight by remember { mutableStateOf(190.dp) }
     val scrollProgress by remember {
         derivedStateOf {
-            val index = listState.firstVisibleItemIndex
-            val offset = listState.firstVisibleItemScrollOffset
-            if (index > 0) 1f else (offset / 140f).coerceIn(0f, 1f)
+            val spacer = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "logoSpacer" }
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else if (spacer != null && spacer.size > 0) {
+                (listState.firstVisibleItemScrollOffset.toFloat() / spacer.size).coerceIn(0f, 1f)
+            } else 0f
         }
     }
     val barAlpha by animateFloatAsState(
@@ -208,42 +215,49 @@ fun AboutScreen(
                             .padding(top = 4.dp),
                     )
                 }
-                item { Spacer(Modifier.height(240.dp)) }
+                item(key = "logoSpacer") {
+                    Spacer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(headerHeight + 218.dp),
+                    )
+                }
                 }
 
                 // 固定头部：滚动时淡出、缩小；内容从它下面滑过。
+                // 与 Melox AboutHeader 相同的实现：版本号 → 名称 → 图标 依次淡出并缩小。
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = statusBarTop + 80.dp),
+                        .padding(top = statusBarTop + 92.dp)
+                        .onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // 逐级消失：图标 → 名称 → 版本号，各自按不同区间淡出。
-                    val iconProgress = (scrollProgress / 0.45f).coerceIn(0f, 1f)
-                    val nameProgress = ((scrollProgress - 0.15f) / 0.55f).coerceIn(0f, 1f)
-                    val versionProgress = ((scrollProgress - 0.35f) / 0.6f).coerceIn(0f, 1f)
-
-                    NoteBlockMark(
-                        egg,
-                        88.dp,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = 1f - iconProgress
-                            val s = 1f - 0.08f * iconProgress
-                            scaleX = s
-                            scaleY = s
-                            translationY = -24.dp.toPx() * iconProgress
-                        },
-                    )
+                    Box(
+                        modifier = Modifier
+                            .requiredSize(112.dp)
+                            .graphicsLayer {
+                                val iconProgress = ((scrollProgress - 0.35f) / 0.15f).coerceIn(0f, 1f)
+                                alpha = 1f - iconProgress
+                                scaleX = 1f - iconProgress * 0.05f
+                                scaleY = 1f - iconProgress * 0.05f
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        NoteBlockMark(egg, 88.dp)
+                    }
                     Text(
                         text = "一中帮",
                         fontSize = 35.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
                         modifier = Modifier
-                            .padding(top = 12.dp)
+                            .padding(top = 12.dp, bottom = 5.dp)
                             .graphicsLayer {
+                                val nameProgress = ((scrollProgress - 0.20f) / 0.15f).coerceIn(0f, 1f)
                                 alpha = 1f - nameProgress
-                                translationY = -18.dp.toPx() * nameProgress
+                                scaleX = 1f - nameProgress * 0.05f
+                                scaleY = 1f - nameProgress * 0.05f
                             },
                     )
                     Text(
@@ -252,10 +266,12 @@ fun AboutScreen(
                         color = colors.onSurfaceVariantSummary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
-                            .padding(top = 5.dp)
+                            .fillMaxWidth()
                             .graphicsLayer {
+                                val versionProgress = ((scrollProgress - 0.05f) / 0.15f).coerceIn(0f, 1f)
                                 alpha = 1f - versionProgress
-                                translationY = -12.dp.toPx() * versionProgress
+                                scaleX = 1f - versionProgress * 0.05f
+                                scaleY = 1f - versionProgress * 0.05f
                             },
                     )
                 }
