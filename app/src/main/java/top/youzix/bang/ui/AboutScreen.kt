@@ -193,7 +193,7 @@ fun AboutScreen(
                         cornerRadius = 18.dp,
                     ) {
                         ContributorWall(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                            modifier = Modifier.padding(18.dp),
                         )
                     }
                 }

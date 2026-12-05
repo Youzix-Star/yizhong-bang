@@ -164,19 +164,19 @@ fun ContributorWall(modifier: Modifier = Modifier) {
     val contributors = appContributors
     var selected by remember { mutableStateOf<Contributor?>(null) }
     val onSelect: (Contributor) -> Unit = { selected = it }
-    var zoom by rememberSaveable { mutableFloatStateOf(MaxWallZoom) }
+    var zoom by rememberSaveable { mutableFloatStateOf(1.5f) }
     var offset by rememberSaveable(stateSaver = WallOffsetSaver) { mutableStateOf(Offset.Zero) }
     var motionJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val decay = rememberSplineBasedDecay<Float>()
     val density = LocalDensity.current
-    val avatarSize = 40.dp
+    val avatarSize = 56.dp
     val geometry = remember(contributors.size, density) {
         with(density) { contributorWallGeometry(contributors.size, avatarSize.toPx(), 6.dp.toPx()) }
     }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val canvasHeight = maxWidth.coerceAtMost(190.dp)
+        val canvasHeight = maxWidth.coerceAtMost(380.dp)
         val viewport = with(density) { Size(maxWidth.toPx(), canvasHeight.toPx()) }
         val inset = with(density) { 8.dp.toPx() }
         val available = Size(viewport.width - inset * 2, viewport.height - inset * 2)
@@ -192,7 +192,7 @@ fun ContributorWall(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(canvasHeight)
-                .clip(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .wallEdgeFade()
                 .pointerInput(geometry, viewport) {
                     val maximumVelocity = 6000.dp.toPx().let { Velocity(it, it) }

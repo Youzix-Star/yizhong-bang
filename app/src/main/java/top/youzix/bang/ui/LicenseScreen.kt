@@ -1,10 +1,9 @@
 package top.youzix.bang.ui
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,80 +23,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mikepenz.aboutlibraries.Libs
+import com.mikepenz.aboutlibraries.entity.Library
+import com.mikepenz.aboutlibraries.ui.compose.android.produceLibraries
+import top.youzix.bang.R
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.glass.GlassDialog
-
-private data class LicenseItem(
-    val name: String,
-    val author: String,
-    val license: String,
-    val summary: String,
-    val url: String,
-)
-
-private val Licenses = listOf(
-    LicenseItem(
-        name = "Miuix",
-        author = "compose-miuix-ui",
-        license = "Apache-2.0",
-        summary = "界面组件、主题与玻璃效果。",
-        url = "https://github.com/compose-miuix-ui/miuix",
-    ),
-    LicenseItem(
-        name = "AndroidX / Jetpack Compose",
-        author = "Google",
-        license = "Apache-2.0",
-        summary = "Compose 运行时、Activity 与生命周期。",
-        url = "https://developer.android.com/jetpack/androidx",
-    ),
-    LicenseItem(
-        name = "OkHttp",
-        author = "Square",
-        license = "Apache-2.0",
-        summary = "访问学校系统的 HTTP 客户端。",
-        url = "https://square.github.io/okhttp/",
-    ),
-    LicenseItem(
-        name = "Kotlin & kotlinx.coroutines",
-        author = "JetBrains",
-        license = "Apache-2.0",
-        summary = "Kotlin 语言与协程运行时。",
-        url = "https://kotlinlang.org/",
-    ),
-    LicenseItem(
-        name = "InstallerX Revived",
-        author = "wxxsfxyzm 与贡献者",
-        license = "GPL-3.0",
-        summary = "动态背景、关于页结构与导航转场的参考实现。",
-        url = "https://github.com/wxxsfxyzm/InstallerX-Revived",
-    ),
-    LicenseItem(
-        name = "一中帮",
-        author = "Youzix-Star",
-        license = "GPL-3.0",
-        summary = "本应用自身，源码公开在 GitHub。",
-        url = "https://github.com/Youzix-Star/yizhong-bang",
-    ),
-)
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import androidx.compose.foundation.layout.navigationBarsPadding
 
 @Composable
 fun LicenseScreen(onClose: () -> Unit) {
+    val libraries by produceLibraries(R.raw.aboutlibraries)
     val colors = MiuixTheme.colorScheme
-    val context = LocalContext.current
-    var selected by remember { mutableStateOf<LicenseItem?>(null) }
+    var selected by remember { mutableStateOf<Library?>(null) }
 
     PredictiveBackContainer(onBack = onClose) {
         Column(
@@ -122,113 +76,84 @@ fun LicenseScreen(onClose: () -> Unit) {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .overScrollVertical()
                     .navigationBarsPadding(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                item {
-                    Text(
-                        text = "本应用在以下开源项目的基础上构建。点击项目可查看许可证与项目主页。",
-                        fontSize = 12.sp,
-                        lineHeight = 19.sp,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
+                item { Spacer(Modifier.size(16.dp)) }
+                items(libraries?.libraries ?: listOf()) { library ->
+                    LibraryCard(library = library, onClick = { selected = library })
                 }
-                items(Licenses) { item ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 18.dp,
-                        pressFeedbackType = PressFeedbackType.Sink,
-                        showIndication = true,
-                        onClick = { selected = item },
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = item.name,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = item.license,
-                                    fontSize = 10.sp,
-                                    color = colors.primary,
-                                    modifier = Modifier
-                                        .padding(start = 8.dp),
-                                )
-                            }
-                            Text(
-                                text = item.author,
-                                fontSize = 11.5.sp,
-                                color = colors.onSurfaceVariantSummary,
-                                modifier = Modifier.padding(top = 3.dp),
-                            )
-                            Text(
-                                text = item.summary,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp,
-                                color = colors.onSurfaceVariantSummary,
-                                modifier = Modifier.padding(top = 8.dp),
-                            )
-                        }
-                    }
-                }
-                item {
-                    Text(
-                        text = "许可证文本版权归各项目作者所有。",
-                        fontSize = 11.sp,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
-                item { Spacer(Modifier.height(200.dp)) }
+                item { Spacer(Modifier.navigationBarsPadding()) }
             }
         }
     }
 
-    selected?.let { item ->
+    selected?.let { library ->
+        val uriHandler = LocalUriHandler.current
         GlassDialog(
             onDismissRequest = { selected = null },
             show = true,
             backdrop = LocalMiuixComponentScope.current.pageBackdrop,
-            title = item.name,
-            summary = "${item.license} · ${item.author}",
+            title = library.name,
+            summary = "许可证：" + library.licenses.joinToString(", ") { it.name },
             onDismissFinished = { selected = null },
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = item.summary,
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    color = colors.onSurface,
-                )
-                Text(
-                    text = "完整许可证文本可在项目主页查看。",
-                    fontSize = 12.sp,
-                    color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                Row(
+            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .weight(1f, fill = false)
+                        .overScrollVertical(),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    items(library.licenses.toList()) { license ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.defaultColors(
+                                color = MiuixTheme.colorScheme.surfaceContainerHighest,
+                            ),
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = license.name,
+                                    style = MiuixTheme.textStyles.title4,
+                                    color = MiuixTheme.colorScheme.primary,
+                                    modifier = Modifier.clickable {
+                                        license.url?.let { uriHandler.openUri(it) }
+                                    },
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = license.licenseContent ?: "该库未附带许可证文本。",
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceContainer,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (!library.website.isNullOrBlank()) {
+                        TextButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = { uriHandler.openUri(library.website!!) },
+                            text = "访问主页",
+                        )
+                    }
                     TextButton(
-                        text = "关闭",
+                        modifier = Modifier.weight(1f),
                         onClick = { selected = null },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = "打开许可证",
-                        onClick = { openUrl(context, item.url) },
-                        modifier = Modifier.weight(1f),
+                        text = "关闭",
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
                     )
                 }
             }
@@ -236,8 +161,65 @@ fun LicenseScreen(onClose: () -> Unit) {
     }
 }
 
-private fun openUrl(context: Context, url: String) {
-    runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+@Composable
+private fun LibraryCard(library: Library, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 12.dp),
+        onClick = onClick,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = library.name,
+                    style = MiuixTheme.textStyles.title2,
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 5.dp),
+                )
+                library.artifactVersion?.let {
+                    Text(
+                        text = it,
+                        style = MiuixTheme.textStyles.headline1,
+                        color = MiuixTheme.colorScheme.secondary,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                text = library.author.ifBlank { "未知作者" },
+                style = MiuixTheme.textStyles.body1,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            library.licenses.forEach { license ->
+                Card(
+                    colors = CardDefaults.defaultColors(
+                        color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.2f),
+                        contentColor = MiuixTheme.colorScheme.onSurface,
+                    ),
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Text(
+                            text = license.name,
+                            color = MiuixTheme.colorScheme.primary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
