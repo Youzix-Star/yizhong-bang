@@ -2,7 +2,7 @@
 import DefaultTheme from 'vitepress/theme'
 import { onMounted, ref } from 'vue'
 
-const api = (import.meta.env.VITE_YZ_API as string | undefined) || ''
+const authBase = (import.meta.env.VITE_YZ_AUTH as string | undefined) || ''
 const name = ref('')
 const loading = ref(false)
 
@@ -25,9 +25,9 @@ function readIdentity() {
 }
 
 function login() {
-  if (!api) return
+  if (!authBase) return
   const next = location.origin + location.pathname
-  location.href = api + '/oauth/start?next=' + encodeURIComponent(next)
+  location.href = authBase + '/oauth/start?next=' + encodeURIComponent(next)
 }
 
 function logout() {
@@ -47,7 +47,7 @@ onMounted(() => {
 <template>
   <DefaultTheme.Layout>
     <template #nav-bar-content-after>
-      <div v-if="api" class="yz-auth">
+      <div v-if="authBase" class="yz-auth">
         <button v-if="!name && !loading" class="yz-auth-btn" @click="login">登录</button>
         <template v-else-if="name">
           <span class="yz-auth-name">{{ name }}</span>
