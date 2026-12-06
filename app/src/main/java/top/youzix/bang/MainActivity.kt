@@ -36,9 +36,18 @@ import top.youzix.bang.ui.pageBackdropModifier
 import top.yukonga.miuix.kmp.material.isRenderEffectSupported
 
 class MainActivity : ComponentActivity() {
+    private val oauthIntent = androidx.compose.runtime.mutableStateOf<android.content.Intent?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.data?.scheme == "yizhongbang") oauthIntent.value = intent
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (intent?.data?.scheme == "yizhongbang") oauthIntent.value = intent
         CrashHandler.install(this)
         if (CrashHandler.pendingLog(this) != null) {
             startActivity(android.content.Intent(this, CrashActivity::class.java))
@@ -78,6 +87,13 @@ class MainActivity : ComponentActivity() {
                 },
             )
             val state by viewModel.state.collectAsStateWithLifecycle()
+            val pendingOAuth = oauthIntent.value
+            LaunchedEffect(pendingOAuth) {
+                pendingOAuth?.let {
+                    viewModel.completeOAuth(it.data)
+                    oauthIntent.value = null
+                }
+            }
             val settings by viewModel.settings.collectAsStateWithLifecycle()
 
             LaunchedEffect(Unit) { viewModel.restoreCloudSession() }

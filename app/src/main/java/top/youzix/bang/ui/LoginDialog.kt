@@ -38,6 +38,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 fun LoginDialog(state: UiState, viewModel: MainViewModel, onDismiss: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val glass = LocalMiuixComponentScope.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     var input by remember { mutableStateOf("") }
 
     LaunchedEffect(state.cloud, state.meta) {
@@ -84,6 +85,20 @@ fun LoginDialog(state: UiState, viewModel: MainViewModel, onDismiss: () -> Unit)
                 onClick = {
                     viewModel.enter(input)
                     input = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(
+                text = "使用云笺账号登录",
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(viewModel.oauthStartUrl),
+                            ),
+                        )
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
             )

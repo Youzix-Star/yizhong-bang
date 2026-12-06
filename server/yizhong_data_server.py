@@ -30,6 +30,15 @@ GRADE_CODE, GRADE_NAME, EXAM_CODE, EXAM_NAME = "04", "高一", "02", "期中考�
 LOCAL = ("127.0.0.1", "::1")
 AVATAR = "https://q.qlogo.cn/headimg_dl?dst_uin={qq}&spec=640&img_type=jpg"
 MAX_BODY_BYTES = 64 * 1024
+
+# ── 云笺 OAuth（auth.yun52.top）──
+OAUTH_BASE = os.environ.get("YZ_OAUTH_BASE", "https://auth.yun52.top")
+OAUTH_CLIENT_ID = os.environ.get("YZ_OAUTH_CLIENT_ID", "")
+OAUTH_CLIENT_SECRET = os.environ.get("YZ_OAUTH_CLIENT_SECRET", "")
+OAUTH_REDIRECT = os.environ.get("YZ_OAUTH_REDIRECT", "http://111.229.86.188:8080/oauth/callback")
+OAUTH_STATES = {}
+OAUTH_LOCK = threading.Lock()
+
 MAX_PREFS_BYTES = 4096
 ALLOWED_PREFS = {"theme", "dynamic_color", "amoled"}
 SITE_ROOT = os.environ.get("YZ_SITE_ROOT", "").strip()
@@ -964,6 +973,9 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/auth/login": return self._login(p)
         if path == "/api/auth/logout": return self._logout(p)
         if path == "/api/account/profile": return self._profile(p)
+        # ── 云笺 OAuth ──
+        if path == "/oauth/start": return self._oauth_start(p)
+        if path == "/oauth/callback": return self._oauth_callback(p)
         # ── 管理页 ──
         if path.startswith("/admin"): return self._admin(path, p)
         # ── 数据接口（需通行证）──
@@ -1068,6 +1080,73 @@ class H(BaseHTTPRequestHandler):
                 remaining -= len(chunk)
 
     # ── 登录 / 退出 / 资料 ──
+    def _redirect(self, url):
+        self.send_response(302)
+        self.send_header("Location", url)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _oauth_start(self, p):
+        if not OAUTH_CLIENT_ID or not OAUTH_CLIENT_SECRET:
+            return self._send(503, {"error": "oauth_disabled", "message": "服务端未配置云笺登录"})
+        device = (p.get("device") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", device):
+            return self._send(400, {"error": "bad_device", "message": "设备码不对"})
+        state = secrets.token_hex(16)
+        with OAUTH_LOCK:
+            nowt = time.time()
+            for k, v in list(OAUTH_STATES.items()):
+                if nowt - v[1] > 600: OAUTH_STATES.pop(k, None)
+            OAUTH_STATES[state] = (device, nowt)
+        query = urllib.parse.urlencode({
+            "client_id": OAUTH_CLIENT_ID,
+            "redirect_uri": OAUTH_REDIRECT,
+            "response_type": "code",
+            "scope": "profile email",
+            "state": state,
+        })
+        return self._redirect(f"{OAUTH_BASE}/oauth/authorize.php?{query}")
+
+    def _oauth_callback(self, p):
+        state = (p.get("state") or "").strip()
+        code = (p.get("code") or "").strip()
+        with OAUTH_LOCK:
+            entry = OAUTH_STATES.pop(state, None)
+        if not entry:
+            return self._send(400, {"error": "bad_state", "message": "state 校验失败，请重新登录"})
+        device = entry[0]
+        if not code:
+            return self._send(400, {"error": "denied", "message": "用户取消了授权"})
+        try:
+            body = urllib.parse.urlencode({
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": OAUTH_REDIRECT,
+                "client_id": OAUTH_CLIENT_ID,
+                "client_secret": OAUTH_CLIENT_SECRET,
+            }).encode()
+            req = urllib.request.Request(OAUTH_BASE + "/oauth/token.php", data=body)
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                tokens = json.loads(resp.read().decode())
+            req = urllib.request.Request(
+                OAUTH_BASE + "/oauth/userinfo.php",
+                headers={"Authorization": "Bearer " + str(tokens.get("access_token", ""))},
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                user = json.loads(resp.read().decode())
+        except Exception as exc:
+            return self._send(502, {"error": "oauth_failed", "message": f"云笺登录失败：{exc}"})
+        sub = str(user.get("sub") or "").strip()
+        if not sub:
+            return self._send(502, {"error": "oauth_failed", "message": "云笺没有返回用户编号"})
+        qq = "oauth:" + sub
+        name = (str(user.get("username") or "云笺用户")).strip()[:32] or "云笺用户"
+        acc, token = DB.login(qq, device, name, self.client_address[0])
+        if not token:
+            return self._send(403, {"error": "banned", "message": "该账号已被封禁"})
+        target = "yizhongbang://oauth?" + urllib.parse.urlencode({"token": token, "qq": qq, "name": name})
+        return self._redirect(target)
+
     def _login(self, p):
         if self.command != "POST": return self._send(405, {"error": "method_not_allowed", "message": "请使用 POST"})
         if not allow_request("login:" + self.client_address[0]):

@@ -128,6 +128,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ── 入口 ─────────────────────────────────────────────
     /** 门禁统一入口：数字当 QQ，链接当成绩链接。 */
+    /** 云笺 OAuth 登录入口（浏览器打开，回调走 yizhongbang:// 深链）。 */
+    val oauthStartUrl: String
+        get() = BuildConfig.CLOUD_BASE_URL.trimEnd('/') + "/oauth/start?device=" +
+            java.net.URLEncoder.encode(accountStore.deviceId, "UTF-8")
+
+    /** OAuth 回调：服务端已换好令牌，这里只负责落盘并加载资料。 */
+    fun completeOAuth(uri: android.net.Uri?) {
+        val token = uri?.getQueryParameter("token") ?: return
+        val qq = uri.getQueryParameter("qq").orEmpty()
+        accountStore.saveSession(token, qq)
+        _state.update { it.copy(busy = true, cloud = true, gateError = null) }
+        viewModelScope.launch {
+            try {
+                val profile = cloud.profile(token)
+                applyRemoteSettings(token, profile)
+                if (profile.account.status == "active") {
+                    openCloud(token, profile)
+                } else {
+                    _state.update { it.copy(busy = false) }
+                    showCloudAccount(profile)
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, gateError = friendly(e)) }
+            }
+        }
+    }
+
     fun enter(input: String) {
         val text = input.trim()
         when {
