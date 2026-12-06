@@ -1090,14 +1090,20 @@ class H(BaseHTTPRequestHandler):
         if not OAUTH_CLIENT_ID or not OAUTH_CLIENT_SECRET:
             return self._send(503, {"error": "oauth_disabled", "message": "服务端未配置云笺登录"})
         device = (p.get("device") or "").strip()
-        if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", device):
+        next_url = (p.get("next") or "").strip()
+        if next_url:
+            parts = urllib.parse.urlsplit(next_url)
+            if parts.scheme != "https" or not (parts.netloc.endswith("youzix.top")):
+                return self._send(400, {"error": "bad_next", "message": "回调地址不在允许范围"})
+            device = ""
+        elif not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", device):
             return self._send(400, {"error": "bad_device", "message": "设备码不对"})
         state = secrets.token_hex(16)
         with OAUTH_LOCK:
             nowt = time.time()
             for k, v in list(OAUTH_STATES.items()):
-                if nowt - v[1] > 600: OAUTH_STATES.pop(k, None)
-            OAUTH_STATES[state] = (device, nowt)
+                if nowt - v[2] > 600: OAUTH_STATES.pop(k, None)
+            OAUTH_STATES[state] = (device, next_url, nowt)
         query = urllib.parse.urlencode({
             "client_id": OAUTH_CLIENT_ID,
             "redirect_uri": OAUTH_REDIRECT,
@@ -1115,6 +1121,7 @@ class H(BaseHTTPRequestHandler):
         if not entry:
             return self._send(400, {"error": "bad_state", "message": "state 校验失败，请重新登录"})
         device = entry[0]
+        next_url = entry[1]
         if not code:
             return self._send(400, {"error": "denied", "message": "用户取消了授权"})
         try:
@@ -1144,6 +1151,9 @@ class H(BaseHTTPRequestHandler):
         acc, token = DB.login(qq, device, name, self.client_address[0])
         if not token:
             return self._send(403, {"error": "banned", "message": "该账号已被封禁"})
+        if next_url:
+            sep = "&" if "?" in next_url else "?"
+            return self._redirect(next_url + sep + urllib.parse.urlencode({"token": token, "qq": qq, "name": name}))
         target = "yizhongbang://oauth?" + urllib.parse.urlencode({"token": token, "qq": qq, "name": name})
         return self._redirect(target)
 

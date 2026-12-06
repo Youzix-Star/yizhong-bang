@@ -24,6 +24,8 @@ jobs:
           cache: 'npm'
       - run: npm ci --no-audit --no-fund
       - run: npm run docs:build
+        env:
+          VITE_YZ_API: ${{ secrets.CLOUD_BASE_URL }}
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
